@@ -398,6 +398,13 @@ behavior is unchanged.
 For endpoint fields, `[]` denotes each list entry. Defaults below are add-on
 defaults only; “not set” means the schema has no default.
 
+Use `fieldbus_instances` for CAN systems such as Gree VRF and `host_instances`
+for registered drivers such as a serial Wall Connector. Leave either option
+empty, omit it or set it to `null` to omit the corresponding argument. The
+add-on passes a configured value verbatim. The gateway validates its JSON
+array, and startup stops with the flag named if the gateway lacks it. Use the
+gateway's driver settings to complete the synthetic examples below.
+
 | Option | Add-on default | Startup consumer and behavior |
 | --- | --- | --- |
 | `adapter_direct_enabled` | true | Enable adapter-direct routing; rejects an external proxy endpoint and overrides transport, network and address. Consumer: `-transport`, `-network`, `-address`. |
@@ -444,6 +451,8 @@ defaults only; “not set” means the schema has no default.
 | `m2m_graphql_enabled` | false | Enable the dedicated TLS GraphQL listener and validate its fixed TLS files. The optional Portal client bundle enables additional Portal arguments only when complete. Consumer: `-m2m-graphql-listen`, `-m2m-graphql-server-name`, `-m2m-graphql-server-cert`, `-m2m-graphql-server-key`, `-m2m-graphql-allowed-assets`, `-portal-pv-semantic-enabled`, `-portal-pv-m2m-url`, `-portal-pv-m2m-server-name`, `-portal-pv-m2m-ca`, `-portal-pv-m2m-client-cert`, `-portal-pv-m2m-client-key`, `-portal-pv-asset-ref`. |
 | `m2m_graphql_server_name` | "" | TLS server identity, validated before startup; also supplied to the optional Portal client. Consumer: `-m2m-graphql-server-name`, `-portal-pv-m2m-server-name`. |
 | `m2m_graphql_asset_ref` | "" | Opaque allowed asset reference; also supplied to the optional Portal client. Consumer: `-m2m-graphql-allowed-assets`, `-portal-pv-asset-ref`. |
+| `fieldbus_instances` | "" | JSON array text declaring CAN driver instances. Consumer: `-fieldbus-instances`. Synthetic example for the outer shape: `[{"interface":"examplecan0","options":{}}]`. |
+| `host_instances` | "" | JSON array text declaring instances of registered driver kinds. Consumer: `-host-instances`. Synthetic example for the outer shape: `[{"kind":"<registered kind>","instance":"example-wall-connector","transport":null,"options":{}}]`. |
 | `growatt_bms_rs485_enabled` | false | Enable this family; disabled families emit no arguments. Consumer: `-growatt-bms-rs485-enabled`. |
 | `growatt_bms_rs485_asset_id` | "" | Required opaque asset identity, distinct from source identity. Consumer: `-growatt-bms-rs485-asset-id`. |
 | `growatt_bms_rs485_source_id` | "" | Required opaque source identity, distinct from asset identity. Consumer: `-growatt-bms-rs485-source-id`. |

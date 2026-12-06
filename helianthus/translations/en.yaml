@@ -179,6 +179,12 @@ configuration:
   m2m_graphql_asset_ref:
     name: "M2m graphql asset ref"
     description: "Opaque allowed asset reference; also supplied to the optional Portal client."
+  fieldbus_instances:
+    name: "CAN driver instances"
+    description: "Optional JSON array text declaring CAN driver instances. The gateway validates it. Leave empty to omit this setting."
+  host_instances:
+    name: "Host driver instances"
+    description: "Optional JSON array text declaring instances of any driver kind registered by the gateway. The gateway validates it. Leave empty to omit this setting."
   growatt_bms_rs485_enabled:
     name: "Growatt bms rs485 enabled"
     description: "Enable this family; disabled families emit no arguments."

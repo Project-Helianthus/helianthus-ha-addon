@@ -27,6 +27,10 @@ CLASS_FIELDS = ('class', 'reason', 'portal_key')
 # Gateway Portal configuration contract, relative to the gateway docs directory.
 PORTAL_CONTRACT = 'architecture/portal-config-sharing.md'
 
+INSTANCE_KEYS = ('fieldbus_instances', 'host_instances')
+# The wrapper probes these flags until the packaged gateway advertises them.
+UNPACKAGED_INSTANCE_FLAGS = frozenset({'fieldbus-instances', 'host-instances'})
+
 # Members of the gateway Portal configuration record. Driver enablement is one
 # member per editable driver. portal_keys_from_docs rederives this set from the
 # gateway contract so drift is caught wherever that contract is available.
@@ -67,7 +71,8 @@ BOOTSTRAP_OPTIONS = {
                       'enable_static_seed_table', 'v8_classifier_mode',
                       'modbus_tcp_endpoints[].family'),
     'unmanaged-driver': ('growatt_bms_can_enabled', 'growatt_bms_pcs_can_enabled',
-                         'growatt_bms_link_can_enabled', 'tesla_gen3_hsc_retained_enabled'),
+                         'growatt_bms_link_can_enabled', 'tesla_gen3_hsc_retained_enabled',
+                         *INSTANCE_KEYS),
 }
 
 # Family members not listed above follow their suffix.
@@ -229,8 +234,8 @@ WRAPPER_FLAGS = {
 def expected_flags(key: str, serial: dict) -> list[str]:
     if '[].' in key:
         return ['modbus-tcp-endpoints-file']
-    for name in ('GROWATT_FIELDS', 'TESLA_FIELDS', 'CAN_FIELDS'):
-        for option, flag, _ in serial[name]:
+    for name in ('GROWATT_FIELDS', 'TESLA_FIELDS', 'CAN_FIELDS', 'INSTANCE_OPTIONS'):
+        for option, flag, *_ in serial[name]:
             if key == option:
                 return [flag]
     for name in ('GROWATT_ENABLED', 'TESLA_ENABLED', 'GROWATT_CAN_ENABLED', 'GROWATT_CAN_LISTEN_ONLY'):
@@ -251,7 +256,7 @@ def expected_flags(key: str, serial: dict) -> list[str]:
 def expected_kind(key: str) -> str:
     if '[].' in key:
         return 'document-member'
-    if key.startswith(('growatt_', 'tesla_')):
+    if key in INSTANCE_KEYS or key.startswith(('growatt_', 'tesla_')):
         return 'helper-derived'
     if key == 'host':
         return 'wrapper-only'
@@ -276,6 +281,8 @@ HELPER_TRANSFORMS = (
 
 
 def expected_helper_transform(key: str) -> str | None:
+    if key in INSTANCE_KEYS:
+        return 'argv.extend(_instance_args(payload))'
     for prefix, text in HELPER_TRANSFORMS:
         if key.startswith(prefix):
             return text
@@ -285,6 +292,8 @@ def expected_helper_transform(key: str) -> str | None:
 # Each helper-derived option must be proven by the sink that emits its own
 # flag; a consumer excerpt borrowed from another helper route is rejected.
 def expected_consumer_markers(key: str, serial: dict) -> tuple[str, ...] | None:
+    if key in INSTANCE_KEYS:
+        return ('argv.extend((f"-{flag}", value))',)
     if re.match(r'growatt_bms_(pcs|link)_can_', key):
         return ('argv = [f"-{flag_prefix}enabled=true"]', 'f"-{flag_prefix}{suffix}"')
     if key == serial['GROWATT_CAN_LISTEN_ONLY'][0]:
@@ -320,6 +329,18 @@ HANDOFFS = {
 }
 
 
+def validate_flag_binding(key: str, mapped_flags: list[str], allowed: set[str],
+                          serial: dict, behavior: str) -> None:
+    for flag in mapped_flags:
+        if flag not in allowed:
+            raise ValueError('Flag absent from packaged CLI contract: ' + flag)
+    if mapped_flags != expected_flags(key, serial):
+        raise ValueError('Incorrect option/flag binding: ' + key)
+    for flag in mapped_flags:
+        if '`-' + flag + '`' not in behavior:
+            raise ValueError('README consumer mismatch: ' + key)
+
+
 def validate(root: Path = ROOT, portal_keys: frozenset[str] = PORTAL_KEYS) -> int:
     def read(path: str) -> str:
         return (root / path).read_text(encoding='utf-8')
@@ -348,7 +369,7 @@ def validate(root: Path = ROOT, portal_keys: frozenset[str] = PORTAL_KEYS) -> in
             if fragment not in sources[path]:
                 raise ValueError('Disconnected helper/argv handoff: ' + path)
     serial = literals(sources[SERIAL])
-    flags = set(json.loads(read('helianthus/bom.json'))['gateway_cli_flags'])
+    flags = set(json.loads(read('helianthus/bom.json'))['gateway_cli_flags']) | UNPACKAGED_INSTANCE_FLAGS
     rowtext = {key: behavior for key, _, behavior in rows}
     for key, default, _ in rows:
         expected_default = (json.dumps(config['options'][key], ensure_ascii=False)
@@ -374,16 +395,10 @@ def validate(root: Path = ROOT, portal_keys: frozenset[str] = PORTAL_KEYS) -> in
             raise ValueError('Unknown consumer kind: ' + key)
         if entry['kind'] != expected_kind(key):
             raise ValueError('Incorrect consumer kind: ' + key)
-        if entry['flags'] != expected_flags(key, serial):
-            raise ValueError('Incorrect option/flag binding: ' + key)
-        for flag in entry['flags']:
-            if flag not in flags:
-                raise ValueError('Flag absent from packaged CLI contract: ' + flag)
-            if '`-' + flag + '`' not in rowtext[key]:
-                raise ValueError('README consumer mismatch: ' + key)
+        validate_flag_binding(key, entry['flags'], flags, serial, rowtext[key])
         if entry['description'] not in rowtext[key]:
             raise ValueError('README behavior mismatch: ' + key)
-        needs_transform = (key in WRAPPER_FLAGS and key not in ('source_addr', 'v8_classifier_mode', 'proxy_listen_addr')) or key.startswith(('growatt_', 'tesla_', 'modbus_', 'eebus_', 'm2m_')) or key in ('graphql_path', 'subscription_path', 'mcp_path')
+        needs_transform = (key in WRAPPER_FLAGS and key not in ('source_addr', 'v8_classifier_mode', 'proxy_listen_addr')) or entry['kind'] == 'helper-derived' or key.startswith(('modbus_', 'eebus_', 'm2m_')) or key in ('graphql_path', 'subscription_path', 'mcp_path')
         if needs_transform and not entry['transforms']:
             raise ValueError('Missing transformation proof: ' + key)
         if key == 'host' and entry['kind'] != 'wrapper-only':
@@ -404,7 +419,7 @@ def validate(root: Path = ROOT, portal_keys: frozenset[str] = PORTAL_KEYS) -> in
             if not excerpt['text'].strip() or excerpt['text'] not in sources[excerpt['file']]:
                 raise ValueError('Missing source evidence: ' + key)
         read_evidence = entry['read']
-        if key.startswith(('growatt_', 'tesla_')):
+        if entry['kind'] == 'helper-derived':
             if read_evidence['file'] != SERIAL or entry['consumer']['file'] != SERIAL:
                 raise ValueError('Invalid helper route: ' + key)
             if re.match(r'growatt_bms_(pcs|link)_can_', key):

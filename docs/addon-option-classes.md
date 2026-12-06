@@ -96,6 +96,8 @@ choices as desired only; they do not open or close a host listener.
 | `m2m_graphql_enabled` | bootstrap | `listener` |
 | `m2m_graphql_server_name` | bootstrap | `identity` |
 | `m2m_graphql_asset_ref` | bootstrap | `identity` |
+| `fieldbus_instances` | bootstrap | `unmanaged-driver` |
+| `host_instances` | bootstrap | `unmanaged-driver` |
 | `growatt_bms_rs485_enabled` | portal | `drivers[growatt.bms.rs485].enabled` |
 | `growatt_bms_rs485_asset_id` | bootstrap | `identity` |
 | `growatt_bms_rs485_source_id` | bootstrap | `identity` |

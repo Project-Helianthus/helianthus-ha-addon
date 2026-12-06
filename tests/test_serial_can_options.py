@@ -54,6 +54,11 @@ CAN_IDENTITY = {
 }
 SERIAL_KEYS = [key for key in CONFIG_JSON["options"] if key.startswith(("growatt_", "tesla_"))]
 SERIAL_SCHEMA_KEYS = [key for key in CONFIG_JSON["schema"] if key.startswith(("growatt_", "tesla_"))]
+INSTANCE_FLAGS = {
+    "fieldbus_instances": "fieldbus-instances",
+    "host_instances": "host-instances",
+}
+INSTANCE_TEXT = """  [ { "example": "placeholder's ${value} with spaces and é" } ]\n"""
 
 
 def options_with_defaults(overrides: dict) -> dict:
@@ -326,8 +331,7 @@ def test_a_rejected_can_family_emits_no_partial_argv_for_the_others(tmp_path: Pa
 
 def test_wrapper_probes_emitted_can_flags_by_prefix_and_names_the_missing_ones() -> None:
     run = RUN.read_text(encoding="utf-8")
-    assert "-growatt-bms-can-*|-growatt-bms-pcs-can-*|-growatt-bms-link-can-*)" in run
-    probe = run.index("-growatt-bms-can-*|")
+    probe = run.index("growatt-bms-can-*|growatt-bms-pcs-can-*|growatt-bms-link-can-*|")
     assert run.index("missing_serial_can_flags=()") < probe
     assert probe < run.index('bashio::exit.nok "gateway does not support the serial acquisition flags')
     subprocess.run(["bash", "-n", str(RUN)], check=True, capture_output=True)
@@ -373,6 +377,43 @@ def test_cli_emits_an_empty_array_for_the_disabled_default(tmp_path: Path) -> No
     assert result.returncode == 0
     assert result.stdout == "SERIAL_CAN_ARGS=()\n"
     assert run_helper(tmp_path, {}).stdout == "SERIAL_CAN_ARGS=()\n"
+
+
+def test_unset_instance_options_keep_default_helper_output(tmp_path: Path) -> None:
+    defaults = CONFIG_JSON["options"]
+    baseline = {key: value for key, value in defaults.items() if key not in INSTANCE_FLAGS}
+    for key in INSTANCE_FLAGS:
+        assert defaults[key] == ""
+        assert CONFIG_JSON["schema"][key] == "str?"
+    for options in (baseline, defaults, baseline | dict.fromkeys(INSTANCE_FLAGS)):
+        result = run_helper(tmp_path, options)
+        assert result.returncode == 0
+        assert result.stdout == "SERIAL_CAN_ARGS=()\n"
+
+
+@pytest.mark.parametrize("key,flag", INSTANCE_FLAGS.items())
+@pytest.mark.parametrize("value", [INSTANCE_TEXT, "-host-instances='not JSON { text }'", "   "])
+def test_instance_text_is_exact_after_shell_eval(tmp_path: Path, key: str, flag: str, value: str) -> None:
+    result = run_helper(tmp_path, {key: value})
+    assert result.returncode == 0
+    evaluated = subprocess.run(
+        ["bash", "-c", 'eval "$1"; printf "%s\\0" "${SERIAL_CAN_ARGS[@]}"', "bash", result.stdout],
+        capture_output=True, check=True, timeout=10,
+    )
+    assert evaluated.stdout == f"-{flag}\0{value}\0".encode("utf-8")
+
+
+@pytest.mark.parametrize("key", INSTANCE_FLAGS)
+@pytest.mark.parametrize("character", ["\0", "\udc80"])
+def test_unrepresentable_instance_text_is_rejected_without_disclosure(
+    tmp_path: Path, key: str, character: str,
+) -> None:
+    result = run_helper(tmp_path, {key: f"synthetic{character}example"})
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr.strip() == (
+        f"invalid serial acquisition configuration: {key} requires text representable as a gateway argument"
+    )
 
 
 def test_cli_output_evaluates_to_the_exact_argv_in_bash(tmp_path: Path) -> None:
@@ -441,6 +482,36 @@ def _wrapper_harness():
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.mark.parametrize("key,flag", INSTANCE_FLAGS.items())
+def test_wrapper_probes_each_configured_instance_flag(tmp_path: Path, key: str, flag: str) -> None:
+    harness = _wrapper_harness()
+    options = {key: INSTANCE_TEXT}
+    refused = harness._wrapper_run(harness._case(tmp_path, "refused"), options, hidden=(flag,))
+    assert refused["result"].returncode == 1
+    assert refused["launches"] == []
+    assert refused["result"].stderr.strip().endswith(
+        f"NOK: gateway does not support the serial acquisition flags: {flag}"
+    )
+    fake_bom = json.loads(BOM.read_text(encoding="utf-8"))
+    fake_bom["gateway_cli_flags"].append(flag)
+    harness.BOM = tmp_path / "fake-bom.json"
+    harness.BOM.write_text(json.dumps(fake_bom), encoding="utf-8")
+    launched = harness._wrapper_run(harness._case(tmp_path, "launched"), options)
+    assert harness._argv(launched)[-2:] == [f"-{flag}", INSTANCE_TEXT]
+    for run in (refused, launched):
+        assert "placeholder's" not in run["log"] + run["result"].stdout + run["result"].stderr
+
+
+def test_wrapper_empty_instance_options_keep_the_same_exec_arguments(tmp_path: Path) -> None:
+    harness = _wrapper_harness()
+    empty = harness._wrapper_run(harness._case(tmp_path, "empty"), dict.fromkeys(INSTANCE_FLAGS, ""))
+    harness.CONFIG = tmp_path / "config-without-instances.json"
+    options = {key: value for key, value in CONFIG_JSON["options"].items() if key not in INSTANCE_FLAGS}
+    harness.CONFIG.write_text(json.dumps({"options": options}), encoding="utf-8")
+    absent = harness._wrapper_run(harness._case(tmp_path, "absent"), {})
+    assert harness._normalized(empty) == harness._normalized(absent)
 
 
 CAN_OPTIONS = {

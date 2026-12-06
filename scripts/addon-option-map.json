@@ -1266,6 +1266,34 @@
         "portal-pv-asset-ref"
       ]
     },
+    "fieldbus_instances": {
+      "kind": "helper-derived",
+      "class": "bootstrap",
+      "reason": "unmanaged-driver",
+      "description": "JSON array text declaring CAN driver instances.",
+      "read": "serial_can_options_fieldbus_instances",
+      "transforms": [
+        "serial_can_options_instance_args"
+      ],
+      "consumer": "serial_can_options_instance_emit",
+      "flags": [
+        "fieldbus-instances"
+      ]
+    },
+    "host_instances": {
+      "kind": "helper-derived",
+      "class": "bootstrap",
+      "reason": "unmanaged-driver",
+      "description": "JSON array text declaring instances of registered driver kinds.",
+      "read": "serial_can_options_host_instances",
+      "transforms": [
+        "serial_can_options_instance_args"
+      ],
+      "consumer": "serial_can_options_instance_emit",
+      "flags": [
+        "host-instances"
+      ]
+    },
     "growatt_bms_rs485_enabled": {
       "kind": "helper-derived",
       "class": "portal",
@@ -2840,6 +2868,22 @@
     "serial_can_options_175": {
       "file": "helianthus/rootfs/usr/share/helianthus/serial_can_options.py",
       "text": "    (\"tesla_gen3_hsc_node\", \"tesla-gen3-hsc-node\", \"unit\"),"
+    },
+    "serial_can_options_fieldbus_instances": {
+      "file": "helianthus/rootfs/usr/share/helianthus/serial_can_options.py",
+      "text": "    (\"fieldbus_instances\", \"fieldbus-instances\"),"
+    },
+    "serial_can_options_host_instances": {
+      "file": "helianthus/rootfs/usr/share/helianthus/serial_can_options.py",
+      "text": "    (\"host_instances\", \"host-instances\"),"
+    },
+    "serial_can_options_instance_args": {
+      "file": "helianthus/rootfs/usr/share/helianthus/serial_can_options.py",
+      "text": "    argv.extend(_instance_args(payload))"
+    },
+    "serial_can_options_instance_emit": {
+      "file": "helianthus/rootfs/usr/share/helianthus/serial_can_options.py",
+      "text": "        argv.extend((f\"-{flag}\", value))"
     },
     "modbus_runtime_guard_176": {
       "file": "helianthus/rootfs/usr/share/helianthus/modbus_runtime_guard.py",
