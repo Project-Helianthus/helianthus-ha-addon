@@ -13,6 +13,8 @@ Independent, disabled-by-default families are handled here:
   verifies controller mode, bit rate or interface state.
 * Explicit Growatt PCS and LINK receive-only families. Native selection and
   evidence remain gateway responsibilities; no traffic can fill missing options.
+* Optional CAN and host driver instance declarations, passed as text for the
+  gateway to validate.
 
 The gateway rejects a disabled family that carries any active field, so a
 disabled family contributes no flag at all (not even ``=false``). The result is
@@ -46,6 +48,10 @@ PROJECT_SUFFIXES = (
     "project-code", "release", "native-profile", "scope", "bank", "context",
 )
 PROJECT_EXTRA = {"pcs": "native-contract", "link": "source-selectors"}
+INSTANCE_OPTIONS = (
+    ("fieldbus_instances", "fieldbus-instances"),
+    ("host_instances", "host-instances"),
+)
 _GO_DURATION_PART = re.compile(r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)")
 _DURATION_SCALE = {"ns": 1, "us": 1000, "µs": 1000, "μs": 1000,
                    "ms": 1000000, "s": 1000000000, "m": 60000000000, "h": 3600000000000}
@@ -365,6 +371,19 @@ def _family(
     return argv, converted
 
 
+def _instance_args(payload: dict) -> list[str]:
+    argv = []
+    for key, flag in INSTANCE_OPTIONS:
+        value = payload.get(key)
+        if value is None or value == "":
+            continue
+        # A shell argument cannot carry NUL or encode a lone surrogate as UTF-8.
+        if not isinstance(value, str) or re.search(r"[\x00\ud800-\udfff]", value):
+            raise ConfigError(f"{key} requires text representable as a gateway argument")
+        argv.extend((f"-{flag}", value))
+    return argv
+
+
 def build_args(payload: dict) -> list[str]:
     """Return the gateway argv for ``payload``; empty when every family is off."""
     argv: list[str] = []
@@ -412,6 +431,7 @@ def build_args(payload: dict) -> list[str]:
                 raise ConfigError("enabled CAN families require distinct interfaces")
             interfaces.append(interface)
             argv.extend(project_argv)
+    argv.extend(_instance_args(payload))
     return argv
 
 

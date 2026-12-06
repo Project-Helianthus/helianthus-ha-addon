@@ -160,7 +160,7 @@ def test_production_read_and_sink_mutations(tree, key, proof):
     original = path.read_text()
     assert evidence['text'] in original
     text = evidence['text']
-    if proof == 'consumer' and 'argv.extend((f"-{flag}", converted[key]))' in text:
+    if proof == 'consumer' and 'argv.extend((f"-{flag}",' in text:
         mutated = text.replace('f"-{flag}"', 'f"-synthetic-{flag}"')
     elif proof == 'consumer' and 'argv.append(f"-{GROWATT_CAN_LISTEN_ONLY[1]}=true")' in text:
         mutated = text.replace('f"-{GROWATT_CAN_LISTEN_ONLY[1]}=true"',
@@ -206,6 +206,16 @@ def test_removed_packaged_flag_fails(tree):
     value['gateway_cli_flags'].remove('modbus-tcp-endpoints-file')
     p.write_text(json.dumps(value))
     reject(tree)
+
+
+@pytest.mark.parametrize('key', ['fieldbus_instances', 'host_instances'])
+def test_unlisted_instance_flag_is_rejected_by_name(tree, key):
+    value = read_map(tree)
+    flag = 'synthetic-unsupported-instances'
+    value['options'][key]['flags'] = [flag]
+    write_map(tree, value)
+    with pytest.raises(ValueError, match=f'^Flag absent from packaged CLI contract: {flag}$'):
+        guard.validate(tree)
 
 
 @pytest.mark.parametrize('path,fragment', [(path, fragment) for path, values in guard.HANDOFFS.items() for fragment in values])

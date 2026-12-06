@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add optional `fieldbus_instances` and `host_instances` to configure driver
+  instances through gateway-validated JSON array text. Each option requires
+  its corresponding gateway flag when set.
+
 - Build the gateway from the `helianthus-gateway` repository, which is the
   gateway's final name. The Dockerfile clones it, the BOM and the parity gate
   name it, and the add-on pages link it. The pinned gateway commit, the
