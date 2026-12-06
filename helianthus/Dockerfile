@@ -15,6 +15,7 @@ ARG EBUSGATEWAY_VERSION=b223acf12162f8fee470ac337e1207a9382bae0e
 ARG GATEWAY_TAGS=nomatter
 
 RUN apk add --no-cache git ca-certificates
+RUN git config --system maintenance.auto false
 COPY build/verify-no-secret.sh /usr/local/bin/verify-no-secret
 
 ENV CGO_ENABLED=0

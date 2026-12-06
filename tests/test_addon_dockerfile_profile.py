@@ -81,6 +81,15 @@ def committed_arguments(text: str) -> list[str]:
     return arguments[1:]
 
 
+def test_the_builder_disables_git_automatic_maintenance_before_cloning() -> None:
+    stage = builder_stage(DOCKERFILE.read_text(encoding="utf-8"))
+    before_clone, clone, _ = stage.partition("    git clone --no-checkout ")
+    assert clone, "the builder must clone the gateway"
+    assert "RUN git config --system maintenance.auto false" in before_clone.splitlines(), (
+        "the builder must disable Git automatic maintenance before cloning the gateway"
+    )
+
+
 def test_the_gateway_build_uses_the_profile_without_matter() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
     assert arg_default(text) == PROFILE_TAG

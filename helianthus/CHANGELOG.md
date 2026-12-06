@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Disable automatic Git maintenance in the gateway image builder before cloning.
+  This prevents shallow fetch failures when Go resolves a dependency at the tip
+  of its main branch.
+
 - Add optional `fieldbus_instances` and `host_instances` to configure driver
   instances through gateway-validated JSON array text. Each option requires
   its corresponding gateway flag when set.
