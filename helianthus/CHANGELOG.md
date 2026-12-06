@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Correct the `host_instances` example to show `transport` and `options` as
+  JSON objects and point readers to the gateway's driver declarations.
+
 - Disable automatic Git maintenance in the gateway image builder before cloning.
   This prevents shallow fetch failures when Go resolves a dependency at the tip
   of its main branch.
