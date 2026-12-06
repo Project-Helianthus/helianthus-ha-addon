@@ -452,7 +452,7 @@ gateway's driver settings to complete the synthetic examples below.
 | `m2m_graphql_server_name` | "" | TLS server identity, validated before startup; also supplied to the optional Portal client. Consumer: `-m2m-graphql-server-name`, `-portal-pv-m2m-server-name`. |
 | `m2m_graphql_asset_ref` | "" | Opaque allowed asset reference; also supplied to the optional Portal client. Consumer: `-m2m-graphql-allowed-assets`, `-portal-pv-asset-ref`. |
 | `fieldbus_instances` | "" | JSON array text declaring CAN driver instances. Consumer: `-fieldbus-instances`. Synthetic example for the outer shape: `[{"interface":"examplecan0","options":{}}]`. |
-| `host_instances` | "" | JSON array text declaring instances of registered driver kinds. Consumer: `-host-instances`. Synthetic example for the outer shape: `[{"kind":"<registered kind>","instance":"example-wall-connector","transport":null,"options":{}}]`. |
+| `host_instances` | "" | JSON array text declaring instances of registered driver kinds. Consumer: `-host-instances`. Synthetic example for the outer shape: `[{"kind":"<registered kind>","instance":"example-wall-connector","transport":{},"options":{}}]`. Use JSON objects for `transport` and `options`, and see the gateway's **Declared host instances** page for each driver's full declaration. |
 | `growatt_bms_rs485_enabled` | false | Enable this family; disabled families emit no arguments. Consumer: `-growatt-bms-rs485-enabled`. |
 | `growatt_bms_rs485_asset_id` | "" | Required opaque asset identity, distinct from source identity. Consumer: `-growatt-bms-rs485-asset-id`. |
 | `growatt_bms_rs485_source_id` | "" | Required opaque source identity, distinct from asset identity. Consumer: `-growatt-bms-rs485-source-id`. |
