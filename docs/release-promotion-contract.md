@@ -42,3 +42,17 @@ This validates declarations only. It cannot verify registry existence,
 attestations, the truth of test results, or actual promotion, and cannot
 authorize publishing. Workflow policy, stopping publication on main pushes,
 and release promotion remain separate work.
+
+## Offline acceptance index and release review
+
+The [offline acceptance index](https://github.com/Project-Helianthus/helianthus-ha-addon/blob/main/docs/offline-acceptance-index.md) is computed from a
+valid candidate identity and the required software gates. It exits `0` when
+those pass, `2` when a software gate fails or is unverified, and `1` when the
+identity or an input cannot be used. Physical gate rows are recorded in the
+index with their own status and reason, including missing and failing outcomes,
+and do not change its result; `physical.status` reports the same overall result
+as `evidence`, not a summary of the physical rows. The operator's own hardware session and its
+reviewed per-row evidence keep release review open until every physical row
+passes; a complete index does not close it. This plan validates declarations
+only and decides neither condition; physical evidence never changes runtime
+qualification.

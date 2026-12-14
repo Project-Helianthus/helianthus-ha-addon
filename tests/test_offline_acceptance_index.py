@@ -319,16 +319,16 @@ def test_complete_live_evidence_completes_the_index_without_promoting_the_candid
     assert "ready" not in json.dumps({key: value for key, value in doc.items() if key != "candidate"})
 
 
-def test_software_results_alone_keep_every_physical_row_unverified(tmp_path):
+def test_software_results_alone_complete_the_index_and_keep_every_physical_row_unverified(tmp_path):
     index = run(tmp_path, results=(results_doc(),))
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     doc = index.document
-    assert doc["evidence"] == "incomplete"
+    assert doc["evidence"] == "complete"
     assert doc["software"]["status"] == "complete"
-    assert doc["physical"]["status"] == "incomplete"
+    assert doc["physical"]["status"] == "complete", "the physical section follows the overall result"
     for gate in oai.PHYSICAL_GATE_IDS:
         assert row(index, gate) == ("unverified", ["no operator evidence was supplied"])
-    assert doc["blocking"] == [f"{gate}: no operator evidence was supplied" for gate in oai.PHYSICAL_GATE_IDS]
+    assert doc["blocking"] == [] and doc["input_errors"] == []
 
 
 def test_no_results_leave_every_software_gate_missing(tmp_path):
@@ -337,7 +337,7 @@ def test_no_results_leave_every_software_gate_missing(tmp_path):
     assert row(index, oai.CANDIDATE_GATE) == ("pass", [])
     for gate in oai.SOFTWARE_GATE_IDS:
         assert row(index, gate) == ("unverified", ["no result was supplied (missing)"])
-    assert index.document["physical"]["status"] == "complete"
+    assert index.document["physical"]["status"] == "incomplete", "failing software makes every section incomplete"
 
 
 def test_an_omitted_gate_cannot_disappear_from_the_index(tmp_path):
@@ -434,7 +434,7 @@ def test_a_component_artifact_of_another_subject_does_not_cross_join(tmp_path):
 
 def test_simulated_evidence_never_upgrades_live_acceptance(tmp_path):
     index = run(tmp_path, results=(results_doc(),), evidence=(evidence_doc(environment="simulated"),))
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     for gate in oai.PHYSICAL_GATE_IDS:
         assert row(index, gate) == (
             "unverified", ["only simulated evidence was supplied; it cannot establish live acceptance"])
@@ -518,7 +518,7 @@ def test_physical_rows_need_every_case_a_review_and_a_record(tmp_path, gate, edi
     write(tree, "evidence-0.json", "placeholder")
     os.link(tree / "acceptance/evidence-0.json", tree / "docs/evidence-hardlink.json")
     index = run(tmp_path, results=(results_doc(),), evidence=(edit_evidence(gate, edit),))
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     assert row(index, gate) == (status, [reason])
     assert all(row(index, other) == ("pass", []) for other in oai.PHYSICAL_GATE_IDS if other != gate)
 
@@ -540,7 +540,7 @@ def test_a_record_that_vanishes_after_the_existence_check_is_not_verified(tmp_pa
     monkeypatch.setattr(ccm, "_absent_locally", spy)
     index = oai.build_index(tree, metadata, [results], [evidence])
     assert not record.exists()
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     assert row(index, "adaptermux-ens-ad07") == (
         "unverified", ["the linked per-row evidence record does not exist in the worktree"])
 
@@ -603,7 +603,7 @@ def test_every_operator_evidence_key_field_must_match(tmp_path, field, value, re
             f"operator evidence[1]: gates[0].cases[0].case is not a case of {gate}"]
         assert row(index, gate) == ("unverified", ["no operator evidence was supplied"])
         return
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     assert row(index, gate) == ("unverified", [reason])
     assert OTHER_BUNDLE not in text(index) and OTHER_ASSOCIATION not in text(index)
 
@@ -612,7 +612,7 @@ def test_more_than_one_live_record_for_a_gate_is_ambiguous(tmp_path):
     index = run(tmp_path, results=(results_doc(),), evidence=(evidence_doc(), evidence_doc(gates=("legacy-mux",))))
     assert row(index, "legacy-mux") == (
         "unverified", ["2 live operator evidence records were supplied for this gate; exactly one is required"])
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
 
 
 @pytest.mark.parametrize("edit, message", [
@@ -1284,7 +1284,7 @@ def test_a_link_inside_the_worktree_to_a_worktree_file_is_accepted(tmp_path):
     results = write(tree, "results.json", results_doc())
     (tree / "docs/results-link.json").symlink_to(results)
     index = check(oai.build_index(tree, metadata, [tree / "docs/results-link.json"], []), tmp_path)
-    assert index.exit_code == 2 and index.document["software"]["status"] == "complete"
+    assert index.exit_code == 0 and index.document["software"]["status"] == "complete"
 
 
 @pytest.mark.parametrize("make, message", [
@@ -1532,7 +1532,7 @@ def test_a_reserved_cell_passes_only_when_its_case_outcome_names_its_category_ou
     index = run(tmp_path, results=(results_doc(),),
                 evidence=(edit_evidence(gate, lambda entry: entry["cases"][0].update(outcome=outcome)),))
     assert row(index, gate) == (status, [reason] if reason else [])
-    assert index.exit_code == (0 if status == "pass" else 2), index.document["blocking"]
+    assert index.exit_code == 0, index.document["blocking"]
     assert all(row(index, other) == ("pass", []) for other in oai.PHYSICAL_GATE_IDS if other != gate)
 
 
@@ -1677,9 +1677,18 @@ def test_cli_prints_the_index_and_exits(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     assert json.loads(done.stdout)["evidence"] == "complete"
     done = subprocess.run(base, capture_output=True, text=True, timeout=60)
-    assert done.returncode == 2
-    assert json.loads(done.stdout)["physical"]["status"] == "incomplete"
+    assert done.returncode == 0, done.stdout + done.stderr
+    printed = json.loads(done.stdout)
+    assert printed["evidence"] == printed["physical"]["status"] == "complete"
+    assert printed["blocking"] == []
+    assert {found["status"] for found in printed["physical"]["gates"]} == {"unverified"}
     assert str(tmp_path) not in done.stdout
+    software_failing = write(tree, "results-failing.json", results_doc(addon_local_gate={"outcome": "fail"}))
+    done = subprocess.run([sys.executable, str(SCRIPT), "--package-root", str(tree), "--metadata", str(metadata),
+                           "--results", str(software_failing), "--operator-evidence", str(evidence)],
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert json.loads(done.stdout)["evidence"] == "incomplete"
     done = subprocess.run([sys.executable, str(SCRIPT), "--metadata", str(metadata)],
                           capture_output=True, text=True, timeout=60)
     assert done.returncode == 1
@@ -1692,10 +1701,135 @@ def test_help_documents_usage_and_limits():
     assert done.returncode == 0
     help_text = " ".join(done.stdout.split())
     for expected in ["--package-root", "--metadata", "--results", "--operator-evidence", oai.INDEX_FORMAT,
-                     "Exit 0", "Exit 1", "Exit 2", "different-BOM", "timed-out", "omitted-check",
+                     "Exit 0", "Exit 1", "Exit 2", "different-BOM", "every required software gate passes",
+                     "physical rows may be unverified or failed", "release review stays open", "timed-out", "omitted-check",
                      "simulated evidence never upgrades", "public-only", "promotes no disposition",
                      "no execution", "listing outside the worktree", "hardware qualification"]:
         assert expected in help_text, expected
+
+
+# ------------------------------- physical rows are recorded, software and identity decide
+
+RECORDED_CASES = [
+    ("fail", "fail", "1 case(s) failed"),
+    ("blocked", "unverified", "1 case(s) were blocked or not run"),
+    ("not-run", "unverified", "1 case(s) were blocked or not run"),
+]
+
+
+def recorded_run(tmp_path: Path, results: tuple | None = None) -> oai.Index:
+    """Every physical row but five carries a different recorded outcome; software passes."""
+    doc = evidence_doc(gates=without("passive-smoke-p01", "legacy-mux", "adaptermux-ens-ad01"))
+    missing_review = evidence_doc(gates=("passive-smoke-p01",))
+    missing_review["gates"][0]["independent_review"] = "missing"
+    failing = evidence_doc(gates=("legacy-mux",))
+    failing["gates"][0]["cases"][0]["outcome"] = "fail"
+    blocked = evidence_doc(gates=("adaptermux-ens-ad01",))
+    blocked["gates"][0]["cases"][0]["outcome"] = "blocked"
+    return run(tmp_path, results=(results_doc(),) if results is None else results,
+               evidence=(doc, missing_review, failing, blocked))
+
+
+def test_recorded_physical_failures_leave_a_complete_index_with_each_row_status_and_reason(tmp_path):
+    index = recorded_run(tmp_path)
+    assert index.exit_code == 0, index.document["blocking"]
+    doc = index.document
+    assert doc["evidence"] == doc["software"]["status"] == doc["physical"]["status"] == "complete"
+    assert row(index, "legacy-mux") == ("fail", ["1 case(s) failed"])
+    assert row(index, "adaptermux-ens-ad01") == ("unverified", ["1 case(s) were blocked or not run"])
+    assert row(index, "passive-smoke-p01") == ("unverified", ["independent review of this row's evidence is missing"])
+    passed = [gate for gate in oai.PHYSICAL_GATE_IDS if row(index, gate) == ("pass", [])]
+    assert "legacy-mux" not in passed and len(passed) == len(oai.PHYSICAL_GATE_IDS) - 3
+    assert doc["blocking"] == [] and doc["input_errors"] == []
+    assert len(doc["physical"]["gates"]) == len(oai.PHYSICAL_GATES)
+
+
+@pytest.mark.parametrize("outcome, status, reason", RECORDED_CASES)
+def test_every_recorded_case_outcome_keeps_its_own_row_status_and_never_a_pass(tmp_path, outcome, status, reason):
+    index = run(tmp_path, results=(results_doc(),),
+                evidence=(edit_evidence(SINGLE, lambda entry: entry["cases"][0].update(outcome=outcome)),))
+    assert index.exit_code == 0
+    assert row(index, SINGLE) == (status, [reason])
+    assert index.document["physical"]["status"] == index.document["evidence"] == "complete"
+    assert not any(found["status"] == "pass" for found in index.document["physical"]["gates"]
+                   if found["gate"] == SINGLE)
+
+
+@pytest.mark.parametrize("gate, outcome", [("adaptermux-uartens-ad01", "blocked-infra"),
+                                           ("adaptermux-udp-ad01", "planned")])
+def test_reserved_cells_stay_recorded_with_their_category_outcome(tmp_path, gate, outcome):
+    index = run(tmp_path, results=(results_doc(),), evidence=(evidence_doc(gates=(gate,)),))
+    assert index.exit_code == 0
+    assert row(index, gate) == ("pass", [])
+    assert index.document["physical"]["status"] == "complete"
+    wrong = edit_evidence(gate, lambda entry: entry["cases"][0].update(outcome="pass"))
+    index = run(tmp_path, results=(results_doc(),), evidence=(wrong,))
+    assert index.exit_code == 0 and row(index, gate)[0] == "unverified"
+
+
+def test_a_failing_software_gate_still_exits_two_beside_recorded_physical_rows(tmp_path):
+    index = recorded_run(tmp_path, results=(results_doc(gateway_local_gate={"outcome": "fail"}),))
+    assert index.exit_code == 2
+    assert index.document["evidence"] == "incomplete" and index.document["software"]["status"] == "incomplete"
+    assert index.document["blocking"] == ["gateway-local-gate: the result reports a failure"]
+    assert row(index, "legacy-mux") == ("fail", ["1 case(s) failed"])
+
+
+def test_the_physical_section_status_follows_the_overall_result_and_never_the_rows(tmp_path):
+    recorded = recorded_run(tmp_path)
+    assert recorded.exit_code == 0
+    assert recorded.document["physical"]["status"] == recorded.document["evidence"] == "complete"
+    assert row(recorded, "legacy-mux")[0] == "fail", "the recorded failure stays on its row"
+    missing = run(tmp_path, results=(results_doc(),))
+    assert missing.exit_code == 0 and missing.document["physical"]["status"] == "complete"
+    assert {found["status"] for found in missing.document["physical"]["gates"]} == {"unverified"}
+    failing_software = run(tmp_path, results=(results_doc(addon_local_gate={"outcome": "fail"}),),
+                           evidence=(evidence_doc(),))
+    assert failing_software.exit_code == 2
+    assert failing_software.document["physical"]["status"] == "incomplete"
+    assert all(row(failing_software, gate) == ("pass", []) for gate in oai.PHYSICAL_GATE_IDS), "rows stay unchanged"
+    meta = candidate_metadata()
+    meta["format"] = "helianthus-candidate-metadata/0"
+    bad_identity = run(tmp_path, meta, results=(results_doc(),), evidence=(evidence_doc(),))
+    assert bad_identity.exit_code == 1 and bad_identity.document["physical"]["status"] == "incomplete"
+
+
+def test_an_unusable_identity_exits_one_and_never_joins_physical_evidence(tmp_path):
+    meta = candidate_metadata()
+    meta["format"] = "helianthus-candidate-metadata/0"
+    index = run(tmp_path, meta, results=(results_doc(),), evidence=(evidence_doc(),))
+    assert index.exit_code == 1 and index.document["evidence"] == "incomplete"
+    assert all(row(index, gate) == UNESTABLISHED for gate in oai.PHYSICAL_GATE_IDS)
+    assert all(row(index, gate)[0] == "unverified" for gate in oai.SOFTWARE_GATE_IDS)
+    assert index.document["blocking"], "the software reasons stay blocking"
+
+
+def test_an_input_error_in_operator_evidence_exits_one_though_software_passes(tmp_path):
+    index = run(tmp_path, results=(results_doc(),), evidence=("{",))
+    assert index.exit_code == 1 and index.document["evidence"] == "incomplete"
+    assert [line.split(":")[0] for line in index.document["blocking"]] == ["input"]
+
+
+def test_the_page_and_help_explain_the_result_the_exit_codes_and_release_review_alike():
+    page = " ".join(DOC.read_text(encoding="utf-8").split())
+    done = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, timeout=60,
+                          env={**os.environ, "COLUMNS": "2000"})
+    help_text = " ".join(done.stdout.split())
+    for statement in ["every required software gate passes", "release review"]:
+        assert statement in page and statement in help_text, statement
+    for statement in ["recorded", "the candidate identity is valid"]:
+        assert statement in page, statement
+    assert "release review" in " ".join(oai.NOTE.split())
+    contract = " ".join((ROOT / "docs/release-promotion-contract.md").read_text(encoding="utf-8").split())
+    assert "release review" in contract and "offline acceptance index" in contract
+    assert "physical" in contract
+    assert "](offline-acceptance-index.md)" not in contract, "tracked docs link by public URL"
+    assert ("](https://github.com/Project-Helianthus/helianthus-ha-addon/blob/main/docs/"
+            "offline-acceptance-index.md)") in contract
+    for statement in ["physical.status", "same overall result as"]:
+        assert statement in page and statement in help_text, statement
+    assert "physical.status" in contract and "same overall result as" in contract
+    assert "not a summary of the physical rows" in contract
 
 
 PRIVATE_PATH = "/private/operator-records/customer-secret.json"
@@ -1757,13 +1891,13 @@ def only_shared(index: oai.Index, *gates: str) -> None:
 
 def test_two_gates_linked_to_one_record_are_both_unverified(tmp_path):
     index = shared_run(tmp_path, {SECOND: ref(record(FIRST))})
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     only_shared(index, FIRST, SECOND)
 
 
 def test_one_record_for_every_gate_passes_no_row(tmp_path):
     index = shared_run(tmp_path, {gate: ref(EVIDENCE) for gate in oai.PHYSICAL_GATE_IDS})
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     only_shared(index, *oai.PHYSICAL_GATE_IDS)
 
 
@@ -1793,7 +1927,7 @@ def test_a_failed_case_stays_a_failure_beside_a_shared_record(tmp_path):
                        edit=lambda doc: gate_entry(doc, FIRST)["cases"][0].update(outcome="fail"))
     assert row(index, FIRST) == ("fail", ["1 case(s) failed"])
     assert row(index, SECOND) == ("unverified", [SHARED])
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
 
 
 def test_the_shared_record_reason_echoes_no_gate_path_or_reference(tmp_path):
@@ -1914,20 +2048,20 @@ def only_ambiguous(index: oai.Index, shared: tuple = ()) -> None:
 
 def test_a_gate_with_two_live_entries_does_not_let_a_partner_share_its_record(tmp_path):
     index = ambiguous_run(tmp_path, (ref(record(FIRST)), ref(record(SECOND))))
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     only_ambiguous(index, shared=(SECOND,))
 
 
 def test_a_partner_of_an_ambiguous_gate_is_shared_only_for_the_record_it_links(tmp_path):
     index = ambiguous_run(tmp_path, (ref(record(FIRST)), ref(record(SECOND))), second_ref=ref(record(SECOND)))
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     only_ambiguous(index, shared=(SECOND,))
     assert row(index, "adaptermux-ens-ad03") == ("pass", [])
 
 
 def test_one_gate_linking_a_record_twice_is_not_shared_with_another_gate(tmp_path):
     index = ambiguous_run(tmp_path, (ref(record(FIRST)), ref(record(FIRST))))
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     only_ambiguous(index)
 
 
@@ -1938,7 +2072,7 @@ def test_the_ambiguous_gate_partner_is_shared_through_a_hard_link(tmp_path):
         except OSError:
             pytest.skip("this platform cannot create hard links")
     index = ambiguous_run(tmp_path, (ref(record(FIRST)), ref("docs/alias.md")), prepare=prepare)
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     only_ambiguous(index, shared=(SECOND,))
 
 
@@ -1983,12 +2117,12 @@ def test_the_huawei_rows_are_one_single_case_gate_per_family_and_kind_after_the_
 
 def test_the_huawei_rows_stay_unverified_without_operator_evidence(tmp_path):
     index = run(tmp_path, results=(results_doc(),), evidence=(evidence_doc(gates=OTHERS),))
-    assert index.exit_code == 2 and index.document["evidence"] == "incomplete"
+    assert index.exit_code == 0 and index.document["evidence"] == "complete"
     for gate in HUAWEI_GATES:
         assert row(index, gate) == ("unverified", ["no operator evidence was supplied"]), gate
     assert all(row(index, gate) == ("pass", []) for gate in OTHERS)
-    assert index.document["blocking"] == [f"{gate}: no operator evidence was supplied" for gate in HUAWEI_GATES]
-    assert index.document["physical"]["status"] == "incomplete"
+    assert index.document["blocking"] == []
+    assert index.document["physical"]["status"] == "complete"
 
 
 def test_software_results_alone_cannot_reach_a_huawei_row(tmp_path):
@@ -2007,7 +2141,7 @@ def test_software_results_alone_cannot_reach_a_huawei_row(tmp_path):
 def test_simulated_evidence_cannot_pass_a_huawei_row(tmp_path):
     simulated = evidence_doc(environment="simulated", gates=HUAWEI_GATES)
     index = run(tmp_path, results=(results_doc(),), evidence=(evidence_doc(gates=OTHERS), simulated))
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     for gate in HUAWEI_GATES:
         assert row(index, gate) == (
             "unverified", ["only simulated evidence was supplied; it cannot establish live acceptance"]), gate
@@ -2051,7 +2185,7 @@ def test_a_huawei_row_needs_a_passing_case_a_review_and_its_own_record(tmp_path,
     doc = evidence_doc()
     edit(gate_entry(doc, gate))
     index = run(tmp_path, results=(results_doc(),), evidence=(doc,))
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     assert row(index, gate) == (status, [reason])
     assert all(row(index, other) == ("pass", []) for other in oai.PHYSICAL_GATE_IDS if other != gate)
 
@@ -2075,14 +2209,14 @@ def test_a_family_record_cannot_stand_in_for_its_four_rows(tmp_path):
         case_dir = tmp_path / family
         case_dir.mkdir()
         index = shared_run(case_dir, {gate: ref(record(shared[0])) for gate in shared})
-        assert index.exit_code == 2
+        assert index.exit_code == 0, index.document["blocking"]
         only_shared(index, *shared)
 
 
 def test_one_family_record_shared_across_families_fails_each_sharing_row(tmp_path):
     cross = [huawei_gate(family, "identity") for family in HUAWEI_FAMILIES]
     index = shared_run(tmp_path, {gate: ref(record(cross[0])) for gate in cross})
-    assert index.exit_code == 2
+    assert index.exit_code == 0, index.document["blocking"]
     only_shared(index, *cross)
 
 
