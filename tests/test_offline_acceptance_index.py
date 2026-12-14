@@ -325,7 +325,7 @@ def test_software_results_alone_complete_the_index_and_keep_every_physical_row_u
     doc = index.document
     assert doc["evidence"] == "complete"
     assert doc["software"]["status"] == "complete"
-    assert doc["physical"]["status"] == "incomplete", "the physical section never reports a gate that did not pass"
+    assert doc["physical"]["status"] == "complete", "the physical section follows the overall result"
     for gate in oai.PHYSICAL_GATE_IDS:
         assert row(index, gate) == ("unverified", ["no operator evidence was supplied"])
     assert doc["blocking"] == [] and doc["input_errors"] == []
@@ -337,7 +337,7 @@ def test_no_results_leave_every_software_gate_missing(tmp_path):
     assert row(index, oai.CANDIDATE_GATE) == ("pass", [])
     for gate in oai.SOFTWARE_GATE_IDS:
         assert row(index, gate) == ("unverified", ["no result was supplied (missing)"])
-    assert index.document["physical"]["status"] == "complete"
+    assert index.document["physical"]["status"] == "incomplete", "failing software makes every section incomplete"
 
 
 def test_an_omitted_gate_cannot_disappear_from_the_index(tmp_path):
@@ -1679,7 +1679,7 @@ def test_cli_prints_the_index_and_exits(tmp_path):
     done = subprocess.run(base, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
     printed = json.loads(done.stdout)
-    assert printed["evidence"] == "complete" and printed["physical"]["status"] == "incomplete"
+    assert printed["evidence"] == printed["physical"]["status"] == "complete"
     assert printed["blocking"] == []
     assert {found["status"] for found in printed["physical"]["gates"]} == {"unverified"}
     assert str(tmp_path) not in done.stdout
@@ -1734,8 +1734,7 @@ def test_recorded_physical_failures_leave_a_complete_index_with_each_row_status_
     index = recorded_run(tmp_path)
     assert index.exit_code == 0, index.document["blocking"]
     doc = index.document
-    assert doc["evidence"] == "complete" and doc["software"]["status"] == "complete"
-    assert doc["physical"]["status"] == "incomplete"
+    assert doc["evidence"] == doc["software"]["status"] == doc["physical"]["status"] == "complete"
     assert row(index, "legacy-mux") == ("fail", ["1 case(s) failed"])
     assert row(index, "adaptermux-ens-ad01") == ("unverified", ["1 case(s) were blocked or not run"])
     assert row(index, "passive-smoke-p01") == ("unverified", ["independent review of this row's evidence is missing"])
@@ -1751,7 +1750,7 @@ def test_every_recorded_case_outcome_keeps_its_own_row_status_and_never_a_pass(t
                 evidence=(edit_evidence(SINGLE, lambda entry: entry["cases"][0].update(outcome=outcome)),))
     assert index.exit_code == 0
     assert row(index, SINGLE) == (status, [reason])
-    assert index.document["physical"]["status"] == "incomplete"
+    assert index.document["physical"]["status"] == index.document["evidence"] == "complete"
     assert not any(found["status"] == "pass" for found in index.document["physical"]["gates"]
                    if found["gate"] == SINGLE)
 
@@ -1762,7 +1761,7 @@ def test_reserved_cells_stay_recorded_with_their_category_outcome(tmp_path, gate
     index = run(tmp_path, results=(results_doc(),), evidence=(evidence_doc(gates=(gate,)),))
     assert index.exit_code == 0
     assert row(index, gate) == ("pass", [])
-    assert index.document["physical"]["status"] == "incomplete"
+    assert index.document["physical"]["status"] == "complete"
     wrong = edit_evidence(gate, lambda entry: entry["cases"][0].update(outcome="pass"))
     index = run(tmp_path, results=(results_doc(),), evidence=(wrong,))
     assert index.exit_code == 0 and row(index, gate)[0] == "unverified"
@@ -1774,6 +1773,25 @@ def test_a_failing_software_gate_still_exits_two_beside_recorded_physical_rows(t
     assert index.document["evidence"] == "incomplete" and index.document["software"]["status"] == "incomplete"
     assert index.document["blocking"] == ["gateway-local-gate: the result reports a failure"]
     assert row(index, "legacy-mux") == ("fail", ["1 case(s) failed"])
+
+
+def test_the_physical_section_status_follows_the_overall_result_and_never_the_rows(tmp_path):
+    recorded = recorded_run(tmp_path)
+    assert recorded.exit_code == 0
+    assert recorded.document["physical"]["status"] == recorded.document["evidence"] == "complete"
+    assert row(recorded, "legacy-mux")[0] == "fail", "the recorded failure stays on its row"
+    missing = run(tmp_path, results=(results_doc(),))
+    assert missing.exit_code == 0 and missing.document["physical"]["status"] == "complete"
+    assert {found["status"] for found in missing.document["physical"]["gates"]} == {"unverified"}
+    failing_software = run(tmp_path, results=(results_doc(addon_local_gate={"outcome": "fail"}),),
+                           evidence=(evidence_doc(),))
+    assert failing_software.exit_code == 2
+    assert failing_software.document["physical"]["status"] == "incomplete"
+    assert all(row(failing_software, gate) == ("pass", []) for gate in oai.PHYSICAL_GATE_IDS), "rows stay unchanged"
+    meta = candidate_metadata()
+    meta["format"] = "helianthus-candidate-metadata/0"
+    bad_identity = run(tmp_path, meta, results=(results_doc(),), evidence=(evidence_doc(),))
+    assert bad_identity.exit_code == 1 and bad_identity.document["physical"]["status"] == "incomplete"
 
 
 def test_an_unusable_identity_exits_one_and_never_joins_physical_evidence(tmp_path):
@@ -1805,6 +1823,11 @@ def test_the_page_and_help_explain_the_result_the_exit_codes_and_release_review_
     contract = " ".join((ROOT / "docs/release-promotion-contract.md").read_text(encoding="utf-8").split())
     assert "release review" in contract and "offline acceptance index" in contract
     assert "physical" in contract
+    assert "](offline-acceptance-index.md)" not in contract, "tracked docs link by public URL"
+    assert ("](https://github.com/Project-Helianthus/helianthus-ha-addon/blob/main/docs/"
+            "offline-acceptance-index.md)") in contract
+    for statement in ["physical.status", "same overall result as"]:
+        assert statement in page and statement in help_text, statement
 
 
 PRIVATE_PATH = "/private/operator-records/customer-secret.json"
@@ -2097,7 +2120,7 @@ def test_the_huawei_rows_stay_unverified_without_operator_evidence(tmp_path):
         assert row(index, gate) == ("unverified", ["no operator evidence was supplied"]), gate
     assert all(row(index, gate) == ("pass", []) for gate in OTHERS)
     assert index.document["blocking"] == []
-    assert index.document["physical"]["status"] == "incomplete"
+    assert index.document["physical"]["status"] == "complete"
 
 
 def test_software_results_alone_cannot_reach_a_huawei_row(tmp_path):

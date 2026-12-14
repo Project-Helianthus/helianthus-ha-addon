@@ -34,11 +34,14 @@ The index is printed as one `helianthus-offline-acceptance-index/1` JSON documen
 
 The result fields are `evidence`, `software.status`, `physical.status` and
 `blocking`. `evidence` is `complete` exactly when the exit is `0`. `software.status`
-is `complete` when every software row passes. `physical.status` is `complete` only
-when every physical row passes and is otherwise `incomplete`, also when `evidence`
-is `complete`: it reports the recorded physical level and does not decide the
-result. `blocking` lists every input error and every software row reason, never a
-physical row reason; those stay on their own rows.
+is `complete` when every software row passes. `physical.status` reports the same
+overall result as `evidence`, the overall result being the candidate identity and
+the software rows: it is
+`complete` on exit `0` also while physical rows are `fail` or `unverified`, and
+`incomplete` when a software gate fails or an input is unusable, also when every
+physical row passes. The physical rows are kept unchanged and are the place to
+read the recorded hardware level. `blocking` lists every input error and every
+software row reason, never a physical row reason.
 
 ## Inputs
 
@@ -269,11 +272,12 @@ file under different spellings. Software results never reach physical rows.
 
 The index is `complete` only when no input error occurred, the candidate
 identity is valid and every software row passes; missing and stale software
-results keep it `incomplete`. Each section reports `complete` or `incomplete`
-from its own rows, so `physical` stays `incomplete` while any physical row has
-not passed, including a failed row, which is never shown as a pass. `blocking`
-lists every input error and every software row reason, and no physical row
-reason. A reviewer reads the physical rows themselves for the hardware level.
+results keep it `incomplete`. `software.status` follows the software rows, while the
+overall result decides `physical.status`, so it is `complete` while a physical row has not passed, including a
+failed row, which stays `fail` on its own row and is never shown as a pass.
+`blocking` lists every input error and every software row reason, and no
+physical row reason. A reviewer reads the physical rows themselves for the
+hardware level.
 The index also carries the candidate's opaque IDs, the validator's exit code,
 its public-only derived disposition and its own sanitized lines, never input
 paths or values from manifests that do not match the candidate. A complete index

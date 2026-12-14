@@ -45,7 +45,7 @@ and release promotion remain separate work.
 
 ## Offline acceptance index and release review
 
-The [offline acceptance index](offline-acceptance-index.md) is computed from a
+The [offline acceptance index](https://github.com/Project-Helianthus/helianthus-ha-addon/blob/main/docs/offline-acceptance-index.md) is computed from a
 valid candidate identity and the required software gates. It exits `0` when
 those pass, `2` when a software gate fails or is unverified, and `1` when the
 identity or an input cannot be used. Physical gate rows are recorded in the
