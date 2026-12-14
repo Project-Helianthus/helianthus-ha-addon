@@ -5,7 +5,8 @@
 - The offline acceptance index is complete when the candidate identity is
   valid and every required software gate passes. Physical gate rows are kept
   with their own status and reason, including failed and unrun ones, and no
-  longer decide completeness, the exit code or `blocking`. Release review stays
+  longer decide completeness, the exit code or `blocking`; `physical.status`
+  stays `incomplete` while any physical row has not passed. Release review stays
   open until the operator's hardware session records them as passing.
 
 - Correct the `host_instances` example to show `transport` and `options` as

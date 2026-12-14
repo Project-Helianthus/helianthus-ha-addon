@@ -34,12 +34,11 @@ The index is printed as one `helianthus-offline-acceptance-index/1` JSON documen
 
 The result fields are `evidence`, `software.status`, `physical.status` and
 `blocking`. `evidence` is `complete` exactly when the exit is `0`. `software.status`
-is `complete` when every software row passes. `physical.status` reports the same
-overall result as `evidence`, the overall result being the candidate identity and
-the software rows: it is
-`complete` on exit `0` also while physical rows are `fail` or `unverified`, and
-`incomplete` when a software gate fails or an input is unusable, also when every
-physical row passes. The physical rows are kept unchanged and are the place to
+is `complete` when every software row passes. `physical.status` follows the
+physical rows alone: it is `complete` when every physical row is `pass` and
+`incomplete` while any of them is `fail` or `unverified`, whatever the software
+rows say, so a recorded failure is never shown as a pass. It never decides
+`evidence` or the exit code. The physical rows are kept unchanged and are the place to
 read the recorded hardware level. `blocking` lists every input error and every
 software row reason, never a physical row reason.
 
@@ -272,9 +271,10 @@ file under different spellings. Software results never reach physical rows.
 
 The index is `complete` only when no input error occurred, the candidate
 identity is valid and every software row passes; missing and stale software
-results keep it `incomplete`. `software.status` follows the software rows, while the
-overall result decides `physical.status`, so it is `complete` while a physical row has not passed, including a
-failed row, which stays `fail` on its own row and is never shown as a pass.
+results keep it `incomplete`. `software.status` follows the software rows and `physical.status` follows
+the physical rows, so `physical.status` is `incomplete` while a physical row has
+not passed, including a failed row, which stays `fail` on its own row and is
+never shown as a pass; neither status decides `evidence` or the exit code.
 `blocking` lists every input error and every software row reason, and no
 physical row reason. A reviewer reads the physical rows themselves for the
 hardware level.
