@@ -8,8 +8,12 @@ interprets workflows or packaging files itself. Explicit test-result manifests a
 separately supplied operator evidence are joined to the candidate by bundle, association
 and opaque artifact identity, and every required software and physical gate is reported
 as pass, fail or unverified; anything unrecognised is a named reason, never an
-interpretation. A complete index is not a candidate disposition, which stays the
-validator's and, without its private receipt, never rises above not-ready.
+interpretation. The index is complete when the candidate identity is valid and every
+required software gate passes; each physical row keeps the status and reason that the
+operator evidence gives it, recorded and visible, and does not decide completeness. Unrun
+or failing physical rows continue to hold release review, which is separate from this
+index and never decided by it. A complete index is not a candidate disposition, which stays
+the validator's and, without its private receipt, never rises above not-ready.
 
 The physical gates are the active form of the gateway's hardware-acceptance catalog, read
 from the copy beside this script; a copy whose SHA-256 differs from the pin refuses to start.
@@ -42,10 +46,12 @@ MAX_EVIDENCE_FILES = 16
 MAX_ENTRIES = 64
 NOTE = (
     "Offline index only: nothing was executed, fetched, built, written, deployed, released or tagged. "
-    "Complete means every required gate has one current passing result in the supplied evidence; it is "
-    "not a candidate disposition, which stays the candidate metadata validator's. Pass, fail and "
-    "unverified are index results, not evidence grades or qualification; physical rows pass only with "
-    "separately supplied, reviewed live operator evidence."
+    "Complete means the candidate identity is valid and every required software gate has one current "
+    "passing result; physical rows are recorded with their own status and reason and do not decide it. "
+    "It is not a candidate disposition, which stays the candidate metadata validator's, and it does not "
+    "release the hardware session, which keeps release review open until every physical row passes. Pass, "
+    "fail and unverified are index results, not evidence grades or qualification; physical rows pass only "
+    "with separately supplied, reviewed live operator evidence."
 )
 
 # ------------------------------------------------------------ gate catalogue
@@ -641,8 +647,7 @@ def _build(root: Path | None, root_fd: int | None, errors: list[str], seen: set[
     shared = _shared_records(evidence, meta, root, root_fd)
     physical = [_physical_row(gate, cases, meta, evidence, root, seen, shared, root_fd=root_fd)
                 for gate, cases in PHYSICAL_GATES]
-    rows = software + physical
-    complete = not errors and all(row["status"] == "pass" for row in rows)
+    complete = not errors and all(row["status"] == "pass" for row in software)  # Physical rows are recorded only.
     identity = outcome.metadata if outcome is not None else None
     candidate = {
         "bundle_id": identity["bundle_id"] if identity else None,
@@ -663,7 +668,7 @@ def _build(root: Path | None, root_fd: int | None, errors: list[str], seen: set[
         "physical": _section(physical),
         "input_errors": errors,
         "blocking": [f"input: {error}" for error in errors]
-                    + [f"{row['gate']}: {reason}" for row in rows for reason in row["reasons"]],
+                    + [f"{row['gate']}: {reason}" for row in software for reason in row["reasons"]],
         "note": NOTE,
     }
     if errors or not _accepted(outcome):
@@ -687,14 +692,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = _Parser(
         description=__doc__.splitlines()[0],
         epilog=(
-            "Prints a helianthus-offline-acceptance-index/1 JSON document. Exit 0: complete, every required "
-            "software and physical gate passes. Exit 1: an input could not be used (unreadable, outside the "
-            "worktree, inside .git, repeated, oversized, malformed, or a usage error) or the candidate "
-            "metadata validator did not return VALID. Exit 2: incomplete; each failed or unverified gate "
-            "names its reason. Missing, stale, different-BOM, different-artifact, ambiguous, timed-out, "
-            "not-run and omitted-check results never count as pass. Physical rows stay unverified unless "
-            "separately supplied live operator evidence, reviewed row by row with a linked per-row record, "
-            "accounts for every case; simulated evidence never upgrades them. The candidate metadata is "
+            "Prints a helianthus-offline-acceptance-index/1 JSON document. Exit 0: complete, the candidate "
+            "identity is valid and every required software gate passes; physical rows may be unverified or "
+            "failed and are recorded with their own status and reason. Exit 1: an input could not be used "
+            "(unreadable, outside the worktree, inside .git, repeated, oversized, malformed, or a usage "
+            "error) or the candidate metadata validator did not return VALID. Exit 2: incomplete; each "
+            "failed or unverified software gate names its reason. Missing, stale, different-BOM, "
+            "different-artifact, ambiguous, timed-out, not-run and omitted-check results never count as "
+            "pass. Physical rows stay unverified unless separately supplied live operator evidence, "
+            "reviewed row by row with a linked per-row record, accounts for every case, and fail when a "
+            "case failed; simulated evidence never upgrades them. Exit 0 does not release the hardware "
+            "session: release review stays open until every physical row passes, and the index decides "
+            "neither. The candidate metadata is "
             "validated in public-only mode; its packaging shape is the validator's decision and a complete "
             "index promotes no disposition. The physical gates are the active form of the pinned "
             "hardware-acceptance catalog copy beside this script; a copy that does not match its SHA-256 pin "

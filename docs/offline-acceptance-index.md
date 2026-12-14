@@ -9,6 +9,15 @@ evidence, it does not produce it. It runs no check, fetches nothing, and builds,
 writes, deploys, releases or tags nothing. A complete index is neither a release,
 a candidate disposition nor hardware qualification.
 
+The index is complete when the candidate identity is valid and every required
+software gate passes. Physical gates are recorded, not decisive: each physical
+row keeps the status and reason that the operator evidence gives it, whether
+`pass`, `fail` or `unverified`, and none of them decides completeness or the exit
+code. Release review is a separate condition: it stays open until the operator's
+own hardware session has recorded a passing, reviewed row for every physical
+gate, and neither a complete index nor an exit `0` releases it. Physical evidence
+never changes runtime qualification.
+
 ```bash
 python3 scripts/build_offline_acceptance_index.py --package-root <worktree> \
   --metadata <candidate.json> [--results <manifest.json> ...] \
@@ -19,9 +28,17 @@ The index is printed as one `helianthus-offline-acceptance-index/1` JSON documen
 
 | Exit | Meaning |
 | --- | --- |
-| `0` | Complete: every required software and physical gate passes. |
+| `0` | Complete: the candidate identity is valid and every required software gate passes. Physical rows may be `unverified` or `fail`; they are recorded in `physical` and do not enter `blocking`. Release review is not released by this exit. |
 | `1` | An input could not be used (unreadable, outside the worktree, inside `.git`, repeated, oversized or malformed, or a usage error), or the candidate metadata validator did not return `VALID`. |
-| `2` | Incomplete: each failed or unverified gate names its reason. |
+| `2` | Incomplete: the identity is valid, but a required software gate failed or is unverified; each names its reason. |
+
+The result fields are `evidence`, `software.status`, `physical.status` and
+`blocking`. `evidence` is `complete` exactly when the exit is `0`. `software.status`
+is `complete` when every software row passes. `physical.status` is `complete` only
+when every physical row passes and is otherwise `incomplete`, also when `evidence`
+is `complete`: it reports the recorded physical level and does not decide the
+result. `blocking` lists every input error and every software row reason, never a
+physical row reason; those stay on their own rows.
 
 ## Inputs
 
@@ -133,7 +150,8 @@ malformed.
 The software gates are fixed in the tool and the physical gates in its pinned
 catalog copy. Rows are never taken from the inputs, so an omitted gate cannot
 disappear; changing them needs a reviewed change to the tool, the copy and this
-page.
+page. Software gates decide the result with the candidate identity; physical
+gates are reported on every index and decide the separate release review.
 
 | Software gate | Subject | Required result |
 | --- | --- | --- |
@@ -235,7 +253,8 @@ result names the candidate's artifact for the row's subject, its outcome is
   results for another association of the same bundle (stale) or for another
   bundle (a different BOM) exist; or when no result exists (missing).
 
-A physical row passes only when exactly one current `live` record covers the
+A physical row is recorded with its own status and reason and never changes the
+exit code. It passes only when exactly one current `live` record covers the
 gate, its entry has `independent_review: satisfied` and a linked per-row
 evidence record, and every case of the gate is `pass`. The record must be in a
 Project-Helianthus repository; when it points into this repository it must
@@ -248,9 +267,13 @@ is blocked, not run or not accounted for. A record linked from more than one
 gate leaves each of those gates `unverified`, also when the links reach the same
 file under different spellings. Software results never reach physical rows.
 
-The index is `complete` only when no input error occurred and every row passes;
-missing and stale results keep it `incomplete`. Each section reports `complete`
-or `incomplete`, and `blocking` lists every input error and every row reason.
+The index is `complete` only when no input error occurred, the candidate
+identity is valid and every software row passes; missing and stale software
+results keep it `incomplete`. Each section reports `complete` or `incomplete`
+from its own rows, so `physical` stays `incomplete` while any physical row has
+not passed, including a failed row, which is never shown as a pass. `blocking`
+lists every input error and every software row reason, and no physical row
+reason. A reviewer reads the physical rows themselves for the hardware level.
 The index also carries the candidate's opaque IDs, the validator's exit code,
 its public-only derived disposition and its own sanitized lines, never input
 paths or values from manifests that do not match the candidate. A complete index
@@ -266,6 +289,9 @@ owning contracts. The index authenticates no manifest or record, reads no record
 outside this repository and reproduces no run; it trusts its explicit inputs
 only as far as these rules allow. Live results stay with the consolidated
 operator session and its separately authorized procedures; nothing here
-authorizes a device action, an installation write or a release. Any candidate
+authorizes a device action, an installation write or a release. A complete index
+with unrun or failing physical rows leaves release review open; only reviewed
+passing rows from that session close it, and they are never read as
+qualification. Any candidate
 change creates a new association under the candidate metadata contract, which
 makes every earlier result stale here.
