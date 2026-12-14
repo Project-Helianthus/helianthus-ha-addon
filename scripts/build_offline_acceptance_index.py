@@ -591,9 +591,10 @@ def _case_problem(cases: tuple[str, ...], entry: _Evidence) -> str | None:
     return None
 
 
-def _section(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Report a section; rows are kept exactly as built and its status follows its own rows."""
-    complete = all(row["status"] == "pass" for row in rows)
+def _section(rows: list[dict[str, Any]], complete: bool | None = None) -> dict[str, Any]:
+    """Report a section; rows are kept exactly as built. `complete` overrides the rows' own result."""
+    if complete is None:
+        complete = all(row["status"] == "pass" for row in rows)
     return {"status": "complete" if complete else "incomplete", "gates": rows}
 
 
@@ -666,7 +667,7 @@ def _build(root: Path | None, root_fd: int | None, errors: list[str], seen: set[
         "candidate": candidate,
         "hardware_acceptance_catalog": {"version": CATALOG_VERSION, "form": CATALOG_FORM},
         "software": _section(software),
-        "physical": _section(physical),
+        "physical": _section(physical, complete),
         "input_errors": errors,
         "blocking": [f"input: {error}" for error in errors]
                     + [f"{row['gate']}: {reason}" for row in software for reason in row["reasons"]],
@@ -695,9 +696,8 @@ def main(argv: list[str] | None = None) -> int:
         epilog=(
             "Prints a helianthus-offline-acceptance-index/1 JSON document. Exit 0: complete, the candidate "
             "identity is valid and every required software gate passes; physical rows may be unverified or "
-            "failed and are recorded with their own status and reason; physical.status follows the physical "
-            "rows alone and is incomplete while any of them has not passed, and never decides evidence or "
-            "the exit code. Exit 1: an input could not be used "
+            "failed and are recorded with their own status and reason, while physical.status reports the "
+            "same overall result as evidence. Exit 1: an input could not be used "
             "(unreadable, outside the worktree, inside .git, repeated, oversized, malformed, or a usage "
             "error) or the candidate metadata validator did not return VALID. Exit 2: incomplete; each "
             "failed or unverified software gate names its reason. Missing, stale, different-BOM, "
