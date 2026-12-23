@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import shlex
+from typing import Callable
 
 import yaml
 
@@ -20,6 +21,7 @@ VERSION = re.compile(
     r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 )
+COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
 def cohort(value: str) -> tuple[int, int]:
@@ -52,8 +54,25 @@ def arg_default(dockerfile: str, name: str) -> str:
     return values[0]
 
 
+def explorer_release(pin: str, read_bom: Callable[[], object] | None) -> str:
+    """The Explorer release of the Dockerfile pin; a commit takes it from the bill of materials."""
+    if not COMMIT.fullmatch(pin):
+        return pin
+    if read_bom is None:
+        raise ValueError("an Explorer commit pin needs the bill of materials to name its version")
+    bom = read_bom()
+    entry = bom.get("vrc_explorer") if isinstance(bom, dict) else None
+    if not isinstance(entry, dict) or entry.get("commit") != pin:
+        raise ValueError("Dockerfile Explorer commit differs from vrc_explorer.commit in the bill of materials")
+    version = entry.get("version")
+    if not isinstance(version, str):
+        raise ValueError("the bill of materials records no vrc_explorer.version")
+    return version
+
+
 def check(config: dict, dockerfile: str, gateway_release: str | None,
-          test_image_workflow: dict) -> list[str]:
+          test_image_workflow: dict,
+          read_bom: Callable[[], object] | None = None) -> list[str]:
     version = config.get("version")
     if not isinstance(version, str):
         raise ValueError("add-on config must contain a release version string")
@@ -62,7 +81,7 @@ def check(config: dict, dockerfile: str, gateway_release: str | None,
         return ["NOT_APPLICABLE: add-on is outside 0.7; existing packaging is unchanged"]
 
     explorer = arg_default(dockerfile, "VRCEXPLORER_VERSION")
-    if cohort(explorer) != addon_cohort:
+    if cohort(explorer_release(explorer, read_bom)) != addon_cohort:
         raise ValueError("Explorer release cohort differs from add-on 0.7")
     for job in test_image_workflow["jobs"].values():
         for step in job.get("steps", []):
@@ -79,9 +98,10 @@ def check(config: dict, dockerfile: str, gateway_release: str | None,
                     raise ValueError("test-image build-args contain an opaque expression record")
                 if name.strip() == "VRCEXPLORER_VERSION" and "${{" in value:
                     raise ValueError("test-image Explorer override must be a literal release")
-                if name.strip() == "VRCEXPLORER_VERSION":
+                if name.strip() == "VRCEXPLORER_VERSION" and value.strip() != explorer:
                     if not separator or cohort(value.strip()) != addon_cohort:
                         raise ValueError("test-image Explorer override cohort differs from add-on 0.7")
+                    raise ValueError("test-image names another Explorer than the Dockerfile")
     gateway_pin = arg_default(dockerfile, "EBUSGATEWAY_VERSION")
     try:
         pin_cohort = cohort(gateway_pin)
@@ -108,7 +128,10 @@ def main() -> int:
             "Examples: python3 scripts/check_release_cohort.py; "
             "python3 scripts/check_release_cohort.py --addon-config path/config.json "
             "--dockerfile path/Dockerfile --gateway-release-version v0.7.0. "
-            "Only 0.7 add-ons are enforced. Exit 0 means no declared cohort conflict "
+            "Only 0.7 add-ons are enforced. When the Dockerfile pins the Explorer by commit, "
+            "its version is read from vrc_explorer in the bill of materials (--bom), which must "
+            "name the same commit. A test image must not name another Explorer than the Dockerfile. "
+            "Exit 0 means no declared cohort conflict "
             "(gateway metadata may remain UNVERIFIED); exit 1 means invalid or conflicting metadata. "
             "A supplied gateway release is a declaration, not proof that the pin belongs to it. "
             "This offline check establishes neither exact-BOM provenance, Pi success, "
@@ -118,6 +141,8 @@ def main() -> int:
     parser.add_argument("--addon-config", type=Path, default=ROOT / "helianthus/config.json")
     parser.add_argument("--dockerfile", type=Path, default=ROOT / "helianthus/Dockerfile")
     parser.add_argument("--test-image-workflow", type=Path, default=ROOT / ".github/workflows/test-image.yml")
+    parser.add_argument("--bom", type=Path, default=ROOT / "helianthus/bom.json",
+                        help="bill of materials, read only when the Dockerfile pins the Explorer by commit")
     parser.add_argument("--gateway-release-version", help="optional declared gateway release; never inferred from an opaque commit")
     args = parser.parse_args()
     try:
@@ -126,7 +151,8 @@ def main() -> int:
             raise ValueError("add-on config must be a JSON object")
         workflow = yaml.safe_load(args.test_image_workflow.read_text(encoding="utf-8"))
         messages = check(config, args.dockerfile.read_text(encoding="utf-8"),
-                         args.gateway_release_version, workflow)
+                         args.gateway_release_version, workflow,
+                         lambda: json.loads(args.bom.read_text(encoding="utf-8")))
     except (OSError, ValueError, csv.Error, yaml.YAMLError) as exc:
         print(f"FAIL: {exc}")
         return 1

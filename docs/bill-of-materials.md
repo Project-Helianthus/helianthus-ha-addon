@@ -12,7 +12,8 @@ files name.
 | `format` | `helianthus-addon-bom/1`. |
 | `addon` | Slug, version and Supervisor architectures, equal to `helianthus/config.json`. |
 | `gateway` | Gateway repository, the 40-hex commit the Dockerfile builds and its tree. |
-| `vrc_explorer` | Explorer repository and pin: a version tag (`vX.Y.Z`) with the commit it resolves to, or a commit alone with `tag` set to `null`. |
+| `vrc_explorer` | Explorer repository and pin: a version tag (`vX.Y.Z`) with the commit it resolves to, or a commit alone with `tag` set to `null`. `version` is the `[project]` version of the Explorer's `pyproject.toml` at that commit. |
+| `ha_integration` | Home Assistant integration of the release: `repository`, `version` and the 40-hex `commit`. `version` is the one in `custom_components/helianthus/manifest.json` at that commit. The add-on image does not contain the integration. |
 | `go_modules` | Go module pins of the gateway build at the pinned commit (`go.mod` requirements and replacements, SHA-256 of `go.mod` and `go.sum`). |
 | `semantic_contract` | The semantic registry the gateway build pins and the element catalog that registry implements (below). |
 | `images` | Builder and per-architecture base images: the tag reference, the digest observed at generation time and, once frozen, the `pinned_digest` the build references. `base` lists the Supervisor architectures and may list the further architectures the build workflow publishes (`armv7`, `armhf`, `i386`); `generate` records all of them. |
@@ -40,7 +41,8 @@ copy is recorded with `element_catalog` set to `null`.
 never opens a network connection. It fails when the BOM disagrees with
 `helianthus/Dockerfile`, `.github/workflows/build.yml`,
 `helianthus/config.json` or the flags the wrapper passes to the gateway, when
-`semantic_contract` is missing, has unknown or missing members, names another
+`vrc_explorer.version`, `ha_integration.version` or `ha_integration.commit` is
+missing, when `semantic_contract` is missing, has unknown or missing members, names another
 module or a version other than the `go_modules` entry, or carries a malformed
 element catalog entry, and when a build file references an image at a digest
 other than the BOM's `pinned_digest`. A BOM whose `freeze.status` is `frozen`
@@ -66,10 +68,14 @@ fail; the printed reasons are the remaining freeze steps.
 
 ## `generate`
 
-`python3 scripts/bom_manifest.py generate --gateway-help HELP.txt [--out PATH]`
+`python3 scripts/bom_manifest.py generate --gateway-help HELP.txt --integration-commit COMMIT [--out PATH]`
 is the only mode that uses the network. It reads the pins from the Dockerfile,
 resolves the gateway tree, the Explorer commit, the gateway's `go.mod` and
-`go.sum`, and observes the image digests. For `semantic_contract` it resolves
+`go.sum`, and observes the image digests. It reads the Explorer version from
+the package metadata at the Explorer commit. No build file pins the
+integration, so `--integration-commit` names the integration commit of the
+release, and the version is read from the integration's manifest at that
+commit. It stops without writing when either version is not declared there. For `semantic_contract` it resolves
 the registry version from `go_modules` to its commit, reads the registry's
 declared catalog digest and the copied file at that commit, computes the
 SHA-256 of the fetched bytes and records it. It stops without writing when the
