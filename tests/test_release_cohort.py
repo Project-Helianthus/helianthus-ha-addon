@@ -1,7 +1,11 @@
 """Synthetic packaging metadata only; no release or hardware qualification."""
 
+import hashlib
+import importlib.util
 import json
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 
@@ -11,10 +15,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/check_release_cohort.py"
+# Synthetic Explorer commits, computed from labels.
+COMMIT = hashlib.sha1(b"synthetic explorer").hexdigest()
+OTHER_COMMIT = hashlib.sha1(b"another synthetic explorer").hexdigest()
 
 
 def run_guard(tmp_path, addon="0.7.0", explorer="v0.7.1", gateway=None,
-              declared=None, dockerfile=None, test_explorer="v0.7.1", build_args=None):
+              declared=None, dockerfile=None, test_explorer=None, build_args=None, bom=None):
     config = tmp_path / "config.json"
     docker = tmp_path / "Dockerfile"
     workflow = tmp_path / "test-image.yml"
@@ -34,9 +41,13 @@ def run_guard(tmp_path, addon="0.7.0", explorer="v0.7.1", gateway=None,
         f"ARG EBUSGATEWAY_VERSION={gateway or 'opaque-test-pin'}\n"
         f"ARG VRCEXPLORER_VERSION={explorer}\n"
     ), encoding="utf-8")
+    bom_file = tmp_path / "bom.json"
+    if bom is not None:
+        bom_file.write_text(bom if isinstance(bom, str) else json.dumps(bom), encoding="utf-8")
     before = (config.read_bytes(), docker.read_bytes(), workflow.read_bytes())
     command = [sys.executable, str(SCRIPT), "--addon-config", str(config),
-               "--dockerfile", str(docker), "--test-image-workflow", str(workflow)]
+               "--dockerfile", str(docker), "--test-image-workflow", str(workflow),
+               "--bom", str(bom_file)]
     if declared is not None:
         command.extend(["--gateway-release-version", declared])
     result = subprocess.run(command, capture_output=True, text=True, timeout=10)
@@ -69,15 +80,23 @@ def test_test_image_explorer_override_conflict_or_unknown_fails(tmp_path, test_e
     assert "FAIL:" in result.stdout
 
 
-@pytest.mark.parametrize("test_explorer", ["v0.7.9", "v0.7.0-rc.1", None])
+@pytest.mark.parametrize("test_explorer", ["v0.7.1", None])
 def test_test_image_matching_override_or_dockerfile_default_passes(tmp_path, test_explorer):
     result = run_guard(tmp_path, declared="0.7.0", test_explorer=test_explorer)
     assert result.returncode == 0, result.stdout
 
 
+@pytest.mark.parametrize("test_explorer", ["v0.7.9", "v0.7.0-rc.1", "0.7.1"])
+def test_test_image_naming_another_release_of_the_cohort_fails(tmp_path, test_explorer):
+    result = run_guard(tmp_path, declared="0.7.0", test_explorer=test_explorer)
+    assert result.returncode == 1
+    assert "test-image names another Explorer than the Dockerfile" in result.stdout
+
+
 @pytest.mark.parametrize("build_args,code", [
     ('"VRCEXPLORER_VERSION=v0.6.1"', 1),
-    ('"VRCEXPLORER_VERSION=v0.7.9"', 0),
+    ('"VRCEXPLORER_VERSION=v0.7.1"', 0),
+    ('"VRCEXPLORER_VERSION=v0.7.9"', 1),
     ('"VRCEXPLORER_VERSION=latest"', 1),
     ('"VRCEXPLORER_VERSION="', 1),
     ('VRCEXPLORER_VERSION=v0.7.1\n"VRCEXPLORER_VERSION=v0.6.1"', 1),
@@ -219,3 +238,115 @@ def test_pr_workflow_enforces_release_cohort():
         "python3 -m pytest -q tests/test_release_cohort.py",
     ]
     assert commands == expected
+
+
+def bom_with(**entry):
+    return {"vrc_explorer": {"tag": None, "commit": COMMIT, "version": "0.7.0", **entry}}
+
+
+@pytest.mark.parametrize("version", ["0.7.0", "0.7.4", "0.7.0-rc.1"])
+def test_commit_pin_takes_the_version_from_the_bill_of_materials(tmp_path, version):
+    result = run_guard(tmp_path, explorer=COMMIT, bom=bom_with(version=version), declared="0.7.0")
+    assert result.returncode == 0, result.stdout
+    assert "declared add-on, Explorer and gateway" in result.stdout
+
+
+@pytest.mark.parametrize("bom,message", [
+    (bom_with(commit=OTHER_COMMIT), "differs from vrc_explorer.commit"),
+    (bom_with(commit=None), "differs from vrc_explorer.commit"),
+    ({"vrc_explorer": "0.7.0"}, "differs from vrc_explorer.commit"),
+    ({}, "differs from vrc_explorer.commit"),
+    ([], "differs from vrc_explorer.commit"),
+    (bom_with(version="0.6"), "expected a release version"),
+    (bom_with(version="0.6.1"), "Explorer release cohort differs from add-on 0.7"),
+    (bom_with(version="0.8.0"), "Explorer release cohort differs from add-on 0.7"),
+    (bom_with(version=""), "expected a release version"),
+    (bom_with(version=None), "records no vrc_explorer.version"),
+    ({"vrc_explorer": {"commit": COMMIT, "tag": "v0.7.0"}}, "records no vrc_explorer.version"),
+    ("{", "FAIL:"),
+    (None, "FAIL:"),
+], ids=["other-commit", "null-commit", "entry-not-object", "no-entry", "bom-not-object", "version-0.6",
+        "version-0.6.1", "version-0.8.0", "empty-version", "null-version", "no-version", "bad-json", "no-file"])
+def test_commit_pin_without_a_matching_bill_of_materials_entry_fails(tmp_path, bom, message):
+    result = run_guard(tmp_path, explorer=COMMIT, bom=bom, declared="0.7.0")
+    assert result.returncode == 1
+    assert "FAIL:" in result.stdout
+    assert message in result.stdout
+
+
+@pytest.mark.parametrize("test_explorer,code", [(COMMIT, 0), (None, 0), (OTHER_COMMIT, 1), ("v0.7.0", 1)])
+def test_test_image_explorer_beside_a_commit_pin(tmp_path, test_explorer, code):
+    result = run_guard(tmp_path, explorer=COMMIT, bom=bom_with(), test_explorer=test_explorer)
+    assert result.returncode == code, result.stdout
+
+
+def test_commit_pin_is_refused_by_a_caller_that_hands_over_no_bill_of_materials():
+    spec = importlib.util.spec_from_file_location("release_cohort_guard", SCRIPT)
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    dockerfile = f"ARG VRCEXPLORER_VERSION={COMMIT}\nARG EBUSGATEWAY_VERSION=opaque-test-pin\n"
+    arguments = ({"version": "0.7.0"}, dockerfile, None, {"jobs": {}})
+    with pytest.raises(ValueError, match="needs the bill of materials"):
+        guard.check(*arguments)
+    assert guard.check(*arguments, lambda: bom_with())[0].startswith("CONSISTENT:")
+
+
+def test_tag_pin_needs_no_bill_of_materials(tmp_path):
+    result = run_guard(tmp_path, bom="{", declared="0.7.0")
+    assert result.returncode == 0, result.stdout
+
+
+def release_copy(tmp_path):
+    """This checkout's release files as add-on 0.7.0 with a synthetic Explorer commit 0.7.0."""
+    copy = tmp_path / "copy"
+    for relative in ("scripts/check_release_cohort.py", "scripts/bom_manifest.py", "helianthus/config.json",
+                     "helianthus/Dockerfile", "helianthus/bom.json", ".github/workflows/build.yml",
+                     ".github/workflows/test-image.yml",
+                     "helianthus/rootfs/etc/services.d/helianthus-gateway/run"):
+        (copy / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / relative, copy / relative)
+    for relative in ("helianthus/Dockerfile", ".github/workflows/build.yml"):
+        text, count = re.subn(r"(VRCEXPLORER_VERSION=)\S+$", rf"\g<1>{COMMIT}",
+                              (copy / relative).read_text(encoding="utf-8"), flags=re.M)
+        assert count, relative
+        (copy / relative).write_text(text, encoding="utf-8")
+    for relative in ("helianthus/config.json", "helianthus/bom.json"):
+        data = json.loads((copy / relative).read_text(encoding="utf-8"))
+        if "addon" in data:
+            data["addon"]["version"] = "0.7.0"
+            data["vrc_explorer"].update(tag=None, commit=COMMIT, version="0.7.0")
+        else:
+            data["version"] = "0.7.0"
+        (copy / relative).write_text(json.dumps(data), encoding="utf-8")
+    return copy
+
+
+def run_in(copy, *command):
+    return subprocess.run([sys.executable, str(copy / "scripts" / command[0]), *command[1:]],
+                          capture_output=True, text=True, timeout=20)
+
+
+def test_release_copy_with_an_explorer_commit_passes_both_checks(tmp_path):
+    copy = release_copy(tmp_path)
+    cohort = run_in(copy, "check_release_cohort.py")
+    assert cohort.returncode == 0, cohort.stdout
+    assert "add-on and Explorer declare the 0.7 cohort" in cohort.stdout
+    plain = run_in(copy, "bom_manifest.py", "check")
+    assert plain.returncode == 0, plain.stdout
+    # The copy is not frozen, so --frozen reports the other freeze steps and nothing about the Explorer.
+    frozen = run_in(copy, "bom_manifest.py", "check", "--frozen")
+    assert "freeze.status must be frozen" in frozen.stdout
+    assert not [line for line in frozen.stdout.splitlines() if "explorer" in line.lower()], frozen.stdout
+
+
+def test_release_copy_whose_test_image_names_another_explorer_fails(tmp_path):
+    record = "BUILD_FROM=${{ matrix.base }}"
+    copy = release_copy(tmp_path)
+    workflow = copy / ".github/workflows/test-image.yml"
+    text = workflow.read_text(encoding="utf-8")
+    assert text.count(record) == 2
+    workflow.write_text(text.replace(record, f"VRCEXPLORER_VERSION={OTHER_COMMIT}\n            {record}"),
+                        encoding="utf-8")
+    result = run_in(copy, "check_release_cohort.py")
+    assert result.returncode == 1
+    assert "FAIL:" in result.stdout

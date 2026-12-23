@@ -110,7 +110,6 @@ jobs:
           build-args: |
             BUILD_VERSION=${{ needs.plan.outputs.build_version }}
             EBUSGATEWAY_VERSION=${{ inputs.gateway_sha }}
-            VRCEXPLORER_VERSION=v0.6.1
             BUILD_FROM=${{ matrix.base }}
           secrets: |
             github_token=${{ secrets.REPO_READ_TOKEN }}
@@ -134,7 +133,6 @@ jobs:
           build-args: |
             BUILD_VERSION=${{ needs.plan.outputs.build_version }}
             EBUSGATEWAY_VERSION=${{ inputs.gateway_sha }}
-            VRCEXPLORER_VERSION=v0.6.1
             BUILD_FROM=${{ matrix.base }}
             GATEWAY_TAGS=default
           secrets: |

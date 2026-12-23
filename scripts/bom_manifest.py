@@ -3,9 +3,11 @@
 
 The BOM (`helianthus/bom.json`, format `helianthus-addon-bom/1`) records the
 exact inputs of one add-on image build: the gateway commit, the vrc-explorer
-tag and commit (or commit alone), the gateway build's Go module pins, the
-semantic contract the pinned semantic registry implements, the container base
-images and the gateway CLI flag set the wrapper was verified against.
+tag and commit (or commit alone) with its package version, the gateway build's
+Go module pins, the semantic contract the pinned semantic registry implements,
+the container base images and the gateway CLI flag set the wrapper was verified
+against. It also names the Home Assistant integration of the release, by
+version and commit.
 
   check           offline; fails when the BOM disagrees with the Dockerfile,
                   the build workflow, config.json or the flags the wrapper
@@ -17,9 +19,12 @@ images and the gateway CLI flag set the wrapper was verified against.
                   digest, the element catalog named, commit pins only.
   generate        online; rebuilds the BOM from the pins in the Dockerfile and
                   reads the element catalog pin of the semantic registry at its
-                  pinned version. Needs a gateway `--help` capture of the
-                  pinned commit, taken from the add-on profile build
-                  (-tags nomatter) (--gateway-help).
+                  pinned version, the Explorer version from its package
+                  metadata and the integration version from its manifest.
+                  Needs a gateway `--help` capture of the pinned commit, taken
+                  from the add-on profile build (-tags nomatter)
+                  (--gateway-help), and the integration commit of the release
+                  (--integration-commit).
 
 The add-on gateway carries no Matter code, so the check refuses any gateway
 flag that names Matter.
@@ -33,6 +38,7 @@ import hashlib
 import json
 import re
 import sys
+import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -48,6 +54,10 @@ WRAPPER = ROOT / "helianthus/rootfs/etc/services.d/helianthus-gateway/run"
 FORMAT = "helianthus-addon-bom/1"
 GATEWAY_REPO = "Project-Helianthus/helianthus-gateway"
 VRC_REPO = "Project-Helianthus/helianthus-vrc-explorer"
+# The Explorer declares its package version in this file.
+VRC_METADATA = "pyproject.toml"
+INTEGRATION_REPO = "Project-Helianthus/helianthus-ha-integration"
+INTEGRATION_MANIFEST = "custom_components/helianthus/manifest.json"
 REGISTRY_MODULE = "github.com/Project-Helianthus/helianthus-semreg"
 REGISTRY_REPO = "Project-Helianthus/helianthus-semreg"
 # The registry declares the digest of its element catalog copy in this file.
@@ -325,11 +335,29 @@ def image_digest_errors(
     return errors
 
 
+def version_of(document: Any) -> str | None:
+    """The non-empty `version` string of a BOM entry or of package metadata."""
+    version = document.get("version") if isinstance(document, dict) else None
+    return version if isinstance(version, str) and version else None
+
+
+def integration_errors(entry: Any) -> list[str]:
+    """The integration entry: the commit of the release and the version its manifest declares."""
+    errors: list[str] = []
+    if not isinstance(entry, dict) or not SHA_RE.match(str(entry.get("commit", ""))):
+        errors.append("ha_integration.commit must be a 40-hex commit")
+    if version_of(entry) is None:
+        errors.append("ha_integration.version must name the version of the integration manifest")
+    return errors
+
+
 def explorer_errors(vrc: dict[str, Any], pin: str, workflow: str) -> list[str]:
     """The Explorer pin: a tag with its commit, or a commit alone with a null tag."""
     errors: list[str] = []
     if not SHA_RE.match(str(vrc.get("commit", ""))):
         errors.append("vrc_explorer.commit must be a 40-hex commit")
+    if version_of(vrc) is None:
+        errors.append("vrc_explorer.version must name the package version of the Explorer")
     if SHA_RE.match(pin):
         if vrc.get("tag") is not None:
             errors.append("vrc_explorer.tag must be null when the Dockerfile pins a commit")
@@ -379,7 +407,8 @@ def validate(bom: dict[str, Any], frozen: bool = False) -> list[str]:
         errors.append("gateway.commit differs from Dockerfile EBUSGATEWAY_VERSION")
     if f"EBUSGATEWAY_VERSION={docker['gateway']}" not in workflow:
         errors.append("build workflow EBUSGATEWAY_VERSION differs from Dockerfile")
-    errors.extend(explorer_errors(vrc, docker["vrc_explorer"], workflow))
+    errors.extend(explorer_errors(vrc, docker["vrc_explorer"], workflow)
+                  + integration_errors(bom.get("ha_integration")))
 
     if bom.get("addon", {}).get("version") != config.get("version"):
         errors.append("addon.version differs from config.json version")
@@ -564,7 +593,45 @@ def semantic_contract_from_registry(modules: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def generate(help_path: Path) -> dict[str, Any]:
+def repository_text(repository: str, commit: str, path: str) -> str:
+    """One text file of a repository at a commit."""
+    return http_text(
+        f"https://api.github.com/repos/{repository}/contents/{path}?ref={commit}",
+        {"Accept": "application/vnd.github.raw+json"},
+    ).decode("utf-8")
+
+
+def explorer_record(pin: str) -> dict[str, Any]:
+    """The Explorer entry of the Dockerfile pin, with the version its package metadata declares."""
+    if SHA_RE.match(pin):
+        tag = None
+        commit = gh_api(f"/repos/{VRC_REPO}/commits/{pin}")["sha"]
+        if commit != pin:
+            raise ValueError("vrc-explorer commit pin does not resolve to itself")
+    else:
+        ref = gh_api(f"/repos/{VRC_REPO}/git/ref/tags/{pin}")["object"]
+        if ref["type"] == "tag":
+            ref = gh_api(f"/repos/{VRC_REPO}/git/tags/{ref['sha']}")["object"]
+        if ref["type"] != "commit":
+            raise ValueError("vrc-explorer tag does not resolve to a commit")
+        tag, commit = pin, ref["sha"]
+    version = version_of(tomllib.loads(repository_text(VRC_REPO, commit, VRC_METADATA)).get("project"))
+    if version is None:
+        raise ValueError(f"vrc-explorer {VRC_METADATA} declares no [project] version at the pinned commit")
+    return {"repository": f"https://github.com/{VRC_REPO}", "tag": tag, "commit": commit, "version": version}
+
+
+def integration_record(commit: str) -> dict[str, Any]:
+    """The integration entry of a commit, with the version its manifest declares there."""
+    if gh_api(f"/repos/{INTEGRATION_REPO}/commits/{commit}")["sha"] != commit:
+        raise ValueError("the integration commit does not resolve to itself")
+    version = version_of(json.loads(repository_text(INTEGRATION_REPO, commit, INTEGRATION_MANIFEST)))
+    if version is None:
+        raise ValueError(f"integration {INTEGRATION_MANIFEST} declares no version at that commit")
+    return {"repository": f"https://github.com/{INTEGRATION_REPO}", "version": version, "commit": commit}
+
+
+def generate(help_path: Path, integration_commit: str) -> dict[str, Any]:
     docker = dockerfile_pins(DOCKERFILE.read_text(encoding="utf-8"))
     config = json.loads(CONFIG.read_text(encoding="utf-8"))
     commit = docker["gateway"]
@@ -572,18 +639,6 @@ def generate(help_path: Path) -> dict[str, Any]:
     raw = {"Accept": "application/vnd.github.raw+json"}
     go_mod = http_text(f"https://api.github.com/repos/{GATEWAY_REPO}/contents/go.mod?ref={commit}", raw)
     go_sum = http_text(f"https://api.github.com/repos/{GATEWAY_REPO}/contents/go.sum?ref={commit}", raw)
-    if SHA_RE.match(docker["vrc_explorer"]):
-        vrc_tag = None
-        vrc_commit = gh_api(f"/repos/{VRC_REPO}/commits/{docker['vrc_explorer']}")["sha"]
-        if vrc_commit != docker["vrc_explorer"]:
-            raise ValueError("vrc-explorer commit pin does not resolve to itself")
-    else:
-        ref = gh_api(f"/repos/{VRC_REPO}/git/ref/tags/{docker['vrc_explorer']}")["object"]
-        if ref["type"] == "tag":
-            ref = gh_api(f"/repos/{VRC_REPO}/git/tags/{ref['sha']}")["object"]
-        if ref["type"] != "commit":
-            raise ValueError("vrc-explorer tag does not resolve to a commit")
-        vrc_tag, vrc_commit = docker["vrc_explorer"], ref["sha"]
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     modules = parse_go_mod(go_mod.decode("utf-8"))
     modules["go_mod_sha256"] = hashlib.sha256(go_mod).hexdigest()
@@ -606,11 +661,8 @@ def generate(help_path: Path) -> dict[str, Any]:
             "commit": commit,
             "tree": tree,
         },
-        "vrc_explorer": {
-            "repository": f"https://github.com/{VRC_REPO}",
-            "tag": vrc_tag,
-            "commit": vrc_commit,
-        },
+        "vrc_explorer": explorer_record(docker["vrc_explorer"]),
+        "ha_integration": integration_record(integration_commit),
         "go_modules": modules,
         "semantic_contract": semantic_contract_from_registry(modules),
         "images": {
@@ -646,12 +698,17 @@ def main() -> int:
         required=True,
         help="capture of `gateway --help` from the add-on profile build (-tags nomatter) of the pinned commit",
     )
+    gen.add_argument(
+        "--integration-commit",
+        required=True,
+        help="40-hex commit of the Home Assistant integration that belongs to the release",
+    )
     gen.add_argument("--out", type=Path, default=BOM_PATH)
     args = parser.parse_args()
 
     if args.command == "generate":
         try:
-            bom = generate(args.gateway_help)
+            bom = generate(args.gateway_help, args.integration_commit)
         except (ValueError, urllib.error.URLError) as exc:
             print(f"BOM generate: FAIL ({exc})")
             return 1

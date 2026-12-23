@@ -204,7 +204,6 @@ def test_both_build_steps_differ_only_in_the_profile() -> None:
     assert _build_args(official) == [
         "BUILD_VERSION=${{ needs.plan.outputs.build_version }}",
         "EBUSGATEWAY_VERSION=${{ inputs.gateway_sha }}",
-        "VRCEXPLORER_VERSION=v0.6.1",
         "BUILD_FROM=${{ matrix.base }}",
     ]
     assert _build_args(matter) == [*_build_args(official), "GATEWAY_TAGS=default"]

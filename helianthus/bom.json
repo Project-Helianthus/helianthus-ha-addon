@@ -16,7 +16,13 @@
   "vrc_explorer": {
     "repository": "https://github.com/Project-Helianthus/helianthus-vrc-explorer",
     "tag": "v0.6.1",
-    "commit": "afa4313ea7acd7553d172d3e45fca82806958af9"
+    "commit": "afa4313ea7acd7553d172d3e45fca82806958af9",
+    "version": "0.6.1"
+  },
+  "ha_integration": {
+    "repository": "https://github.com/Project-Helianthus/helianthus-ha-integration",
+    "version": "0.0.0",
+    "commit": "e614e63898d4ddc317c66f1a673fefe0e2786245"
   },
   "go_modules": {
     "module": "github.com/Project-Helianthus/helianthus-ebusgateway",

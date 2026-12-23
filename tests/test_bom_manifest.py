@@ -17,6 +17,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import bom_manifest  # noqa: E402
 
 BOM = json.loads(bom_manifest.BOM_PATH.read_text(encoding="utf-8"))
+# The committed Explorer pin: a version tag or a commit.
+EXPLORER_PIN = bom_manifest.dockerfile_pins(bom_manifest.DOCKERFILE.read_text(encoding="utf-8"))["vrc_explorer"]
 
 
 def test_committed_bom_is_valid() -> None:
@@ -98,7 +100,7 @@ def test_checker_rejects_a_flag_the_gateway_removed(flag: str) -> None:
     ("path", "value", "needle"),
     (
         (("gateway", "commit"), "0" * 40, "differs from Dockerfile"),
-        (("vrc_explorer", "tag"), "v0.0.1", "differs from Dockerfile"),
+        (("vrc_explorer", "tag"), "v0.0.1", "vrc_explorer.tag"),
         (("addon", "version"), "0.0.0", "config.json version"),
         (("freeze", "owner"), "someone", "INT-16"),
         (("go_modules", "go_mod_sha256"), "xyz", "sha256"),
@@ -281,9 +283,12 @@ def _write_build_files(
     """Point the checker at Dockerfile and workflow copies with replaced pins."""
     dockerfile = SOURCE_DOCKERFILE.read_text(encoding="utf-8")
     workflow = SOURCE_WORKFLOW.read_text(encoding="utf-8")
-    current = BOM["vrc_explorer"]["tag"]
-    dockerfile = dockerfile.replace(f"VRCEXPLORER_VERSION={current}", f"VRCEXPLORER_VERSION={explorer}")
-    workflow = workflow.replace(f"VRCEXPLORER_VERSION={current}", f"VRCEXPLORER_VERSION={explorer}")
+    dockerfile = dockerfile.replace(f"VRCEXPLORER_VERSION={EXPLORER_PIN}", f"VRCEXPLORER_VERSION={explorer}")
+    workflow = workflow.replace(f"VRCEXPLORER_VERSION={EXPLORER_PIN}", f"VRCEXPLORER_VERSION={explorer}")
+    # A tag pin also needs the workflow's verification of that tag.
+    workflow = workflow.replace(f"refs/tags/{EXPLORER_PIN}", f"refs/tags/{explorer}")
+    if not bom_manifest.SHA_RE.match(explorer) and f"refs/tags/{explorer}" not in workflow:
+        workflow += f"# refs/tags/{explorer}\n"
     for name, digest in (image_digests or {}).items():
         if name.startswith("base."):
             ref = bom_manifest.BUILD_BASE_IMAGES[name.split(".", 1)[1]]
@@ -480,10 +485,10 @@ def test_frozen_check_rejects_an_explorer_tag_pin(tmp_path: Path, monkeypatch: p
     _write_build_files(
         tmp_path,
         monkeypatch,
-        explorer=BOM["vrc_explorer"]["tag"],
+        explorer="v0.7.0",
         image_digests={key: _image_entry(bom, key)["pinned_digest"] for key in IMAGE_KEYS},
     )
-    bom["vrc_explorer"] = copy.deepcopy(BOM["vrc_explorer"])
+    bom["vrc_explorer"] = {**BOM["vrc_explorer"], "tag": "v0.7.0"}
     assert bom_manifest.validate({**bom, "freeze": {**bom["freeze"], "status": "unfrozen"}}) == []
     errors = bom_manifest.validate(bom, frozen=True)
     assert any("VRCEXPLORER_VERSION" in error and "commit" in error for error in errors), errors
@@ -577,26 +582,52 @@ FIXTURES_README = (
 )
 
 
-def _stub_network(monkeypatch: pytest.MonkeyPatch, files: dict[str, bytes | None]) -> list[tuple[str, str]]:
+INTEGRATION_COMMIT = _commit("integration")
+EXPLORER_VERSION = "0.7.0"
+INTEGRATION_VERSION = "0.8.1"
+
+
+def _contents_url(repository: str, commit: str, path: str) -> str:
+    return f"https://api.github.com/repos/{repository}/contents/{path}?ref={commit}"
+
+
+def _stub_network(
+    monkeypatch: pytest.MonkeyPatch,
+    files: dict[str, bytes | None],
+    *,
+    explorer_pin: str = EXPLORER_PIN,
+    explorer_metadata: str = f'[project]\nname = "synthetic"\nversion = "{EXPLORER_VERSION}"\n',
+    integration_manifest: dict | None = None,
+    integration_resolves_to: str = INTEGRATION_COMMIT,
+) -> list[tuple[str, str]]:
     gateway = BOM["gateway"]["commit"]
-    tag = BOM["vrc_explorer"]["tag"]
+    pinned_commit = bom_manifest.SHA_RE.match(explorer_pin)
+    explorer_commit = explorer_pin if pinned_commit else _commit("explorer")
     go_mod = (
         "module github.com/Project-Helianthus/helianthus-ebusgateway\n\ngo 1.22.0\n\n"
         f"require (\n\t{REGISTRY_MODULE} {REGISTRY_VERSION}\n)\n"
     ).encode("utf-8")
     api = {
         f"/repos/{bom_manifest.GATEWAY_REPO}/git/commits/{gateway}": {"tree": {"sha": _commit("tree")}},
-        f"/repos/{bom_manifest.VRC_REPO}/git/ref/tags/{tag}": {
-            "object": {"type": "commit", "sha": _commit("explorer")}
+        f"/repos/{bom_manifest.VRC_REPO}/commits/{explorer_commit}": {"sha": explorer_commit},
+        f"/repos/{bom_manifest.VRC_REPO}/git/ref/tags/{explorer_pin}": {
+            "object": {"type": "commit", "sha": explorer_commit}
         },
+        f"/repos/{bom_manifest.INTEGRATION_REPO}/commits/{INTEGRATION_COMMIT}": {"sha": integration_resolves_to},
         f"/repos/{bom_manifest.REGISTRY_REPO}/commits/{REGISTRY_COMMIT[:12]}": {"sha": REGISTRY_COMMIT},
     }
     monkeypatch.setattr(bom_manifest, "gh_api", lambda path: api[path])
-    monkeypatch.setattr(
-        bom_manifest,
-        "http_text",
-        lambda url, headers=None: go_mod if "/go.mod" in url else b"synthetic go.sum\n",
-    )
+    manifest = {"version": INTEGRATION_VERSION} if integration_manifest is None else integration_manifest
+    # Keyed by the whole URL, so a version can only be read at the recorded commit.
+    contents = {
+        _contents_url(bom_manifest.GATEWAY_REPO, gateway, "go.mod"): go_mod,
+        _contents_url(bom_manifest.GATEWAY_REPO, gateway, "go.sum"): b"synthetic go.sum\n",
+        _contents_url(bom_manifest.VRC_REPO, explorer_commit, "pyproject.toml"): explorer_metadata.encode("utf-8"),
+        _contents_url(
+            bom_manifest.INTEGRATION_REPO, INTEGRATION_COMMIT, "custom_components/helianthus/manifest.json"
+        ): json.dumps(manifest).encode("utf-8"),
+    }
+    monkeypatch.setattr(bom_manifest, "http_text", lambda url, headers=None: contents[url])
     monkeypatch.setattr(bom_manifest, "registry_digest", lambda ref: "sha256:" + _hex(ref))
     fetched: list[tuple[str, str]] = []
 
@@ -613,7 +644,10 @@ def _run_generate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytes
     help_path.write_text("  -address string\n  -transport string\n", encoding="utf-8")
     out = tmp_path / "bom.json"
     monkeypatch.setattr(
-        sys, "argv", ["bom_manifest.py", "generate", "--gateway-help", str(help_path), "--out", str(out)]
+        sys,
+        "argv",
+        ["bom_manifest.py", "generate", "--gateway-help", str(help_path), "--out", str(out),
+         "--integration-commit", INTEGRATION_COMMIT],
     )
     code = bom_manifest.main()
     return code, out, capsys.readouterr().out
@@ -710,3 +744,97 @@ def test_generate_refuses_a_declared_catalog_that_is_missing(
 )
 def test_module_version_ref_names_the_registry_revision(version: str, ref: str) -> None:
     assert bom_manifest.module_version_ref(version) == ref
+
+
+# --- Explorer version and integration entry --------------------------------
+
+_DROP = object()
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "needle"),
+    (
+        (("vrc_explorer", "version"), _DROP, "vrc_explorer.version"),
+        (("vrc_explorer", "version"), "", "vrc_explorer.version"),
+        (("vrc_explorer", "version"), 7, "vrc_explorer.version"),
+        (("ha_integration",), _DROP, "ha_integration.commit"),
+        (("ha_integration",), _DROP, "ha_integration.version"),
+        (("ha_integration",), "entry", "ha_integration.commit"),
+        (("ha_integration", "version"), _DROP, "ha_integration.version"),
+        (("ha_integration", "version"), "", "ha_integration.version"),
+        (("ha_integration", "version"), None, "ha_integration.version"),
+        (("ha_integration", "commit"), _DROP, "ha_integration.commit"),
+        (("ha_integration", "commit"), None, "ha_integration.commit"),
+        (("ha_integration", "commit"), _commit("short")[:39], "ha_integration.commit"),
+        (("ha_integration", "commit"), "main", "ha_integration.commit"),
+    ),
+)
+def test_checker_requires_the_explorer_version_and_the_integration_entry(
+    path: tuple[str, ...], value: object, needle: str
+) -> None:
+    mutated = copy.deepcopy(BOM)
+    node = mutated
+    for key in path[:-1]:
+        node = node[key]
+    if value is _DROP:
+        del node[path[-1]]
+    else:
+        node[path[-1]] = value
+    errors = bom_manifest.validate(mutated)
+    assert any(needle in error for error in errors), errors
+
+
+@pytest.mark.parametrize("explorer_pin", ("v0.7.0", _commit("explorer pin")), ids=("tag", "commit"))
+def test_generate_records_both_versions_at_the_recorded_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], explorer_pin: str
+) -> None:
+    _write_build_files(tmp_path, monkeypatch, explorer=explorer_pin)
+    _stub_network(monkeypatch, {}, explorer_pin=explorer_pin)
+    code, out, stdout = _run_generate(tmp_path, monkeypatch, capsys)
+    assert code == 0, stdout
+    bom = json.loads(out.read_text(encoding="utf-8"))
+    pinned_commit = bom_manifest.SHA_RE.match(explorer_pin)
+    assert bom["vrc_explorer"] == {
+        "repository": "https://github.com/Project-Helianthus/helianthus-vrc-explorer",
+        "tag": None if pinned_commit else explorer_pin,
+        "commit": explorer_pin if pinned_commit else _commit("explorer"),
+        "version": EXPLORER_VERSION,
+    }
+    assert bom["ha_integration"] == {
+        "repository": "https://github.com/Project-Helianthus/helianthus-ha-integration",
+        "version": INTEGRATION_VERSION,
+        "commit": INTEGRATION_COMMIT,
+    }
+
+
+@pytest.mark.parametrize(
+    ("stub", "needle"),
+    (
+        ({"explorer_metadata": '[project]\nname = "synthetic"\ndynamic = ["version"]\n'}, "[project] version"),
+        ({"explorer_metadata": '[build-system]\nrequires = []\n'}, "[project] version"),
+        ({"explorer_metadata": '[project]\nversion = ""\n'}, "[project] version"),
+        ({"explorer_metadata": "not toml ["}, "BOM generate: FAIL"),
+        ({"integration_manifest": {"domain": "helianthus"}}, "declares no version"),
+        ({"integration_manifest": {"version": ""}}, "declares no version"),
+        ({"integration_resolves_to": _commit("another integration")}, "does not resolve to itself"),
+    ),
+)
+def test_generate_writes_nothing_without_both_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stub: dict, needle: str
+) -> None:
+    _stub_network(monkeypatch, {}, **stub)
+    code, out, stdout = _run_generate(tmp_path, monkeypatch, capsys)
+    assert code == 1
+    assert not out.exists()
+    assert needle in stdout
+
+
+def test_generate_requires_the_integration_commit() -> None:
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/bom_manifest.py"), "generate", "--gateway-help", "unused"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "--integration-commit" in result.stderr
