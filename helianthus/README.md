@@ -29,16 +29,21 @@ keeps the adapter proxy, eeBUS and M2M listeners off Ingress.
 - Ingress reaches the Portal only while the HTTP listener stays on port 8080.
   With another `http_port` the panel is unavailable, the startup log
   says so, and the direct Portal endpoint keeps working.
-- The packaged gateway accepts no trusted external path prefix yet. The Portal
-  shell, its assets, relative API routes and the live stream use relative URLs
-  and stay under the Ingress path. Sections that use the GraphQL, Portal catalog
-  or eeBUS admin endpoints advertised by the Portal bootstrap address root paths,
-  so they work only on the direct endpoint until the gateway accepts that prefix.
+- Every Portal section works through the Home Assistant panel. The gateway uses
+  `X-Ingress-Path` to keep browser requests under the Ingress prefix. No gateway
+  option is needed for Ingress.
 - Ingress adds no authentication or authorization. The gateway does not trust
   forwarded identity headers, and the direct listener stays reachable as before.
 - Gateway builds that persist Portal configuration keep it under their default
   root, the add-on's `/data` directory; the wrapper never reads, repairs or
   removes that record.
+
+With the shipped options, the add-on launches the gateway with no eBUS adapter
+address. The gateway build tracked by [add-on #318](https://github.com/Project-Helianthus/helianthus-ha-addon/issues/318)
+supports opening the Portal in this state. The startup log names the missing
+`adapter_direct_address`.
+To connect eBUS, fill it in on the **Configuration** tab of the Helianthus
+add-on.
 
 ## Configuration
 
@@ -409,7 +414,7 @@ gateway's driver settings to complete the synthetic examples below.
 | --- | --- | --- |
 | `adapter_direct_enabled` | true | Enable adapter-direct routing; rejects an external proxy endpoint and overrides transport, network and address. Consumer: `-transport`, `-network`, `-address`. |
 | `adapter_direct_protocol` | not set | Select ENH or ENS for adapter-direct routing. Omitted values use ENH; an old proxy profile can supply the selector until explicitly persisted. Consumer: `-transport`, `-network`, `-address`. |
-| `adapter_direct_address` | "" | Adapter endpoint or serial device path. Trim whitespace and the scheme; a serial protocol prefix must agree with the selector. Consumer: `-transport`, `-network`, `-address`. |
+| `adapter_direct_address` | "" | Adapter endpoint or serial device path. Trim whitespace and the scheme. A serial protocol prefix must agree with the selector. If the result is empty, the wrapper logs the missing option and passes an empty address. Consumer: `-transport`, `-network`, `-address`. |
 | `proxy_listen_addr` | "0.0.0.0:19001" | Gateway-integrated proxy listener address. Empty disables it; a configured listener requires gateway flag support. Consumer: `-proxy-listen`. |
 | `transport` | "enh" | Transport input before adapter-direct or proxy overrides. Consumer: `-transport`, `-network`, `-address`. |
 | `network` | "tcp" | Network input before adapter-direct or proxy overrides. Consumer: `-transport`, `-network`, `-address`. |

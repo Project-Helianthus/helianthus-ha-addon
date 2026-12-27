@@ -256,12 +256,19 @@ def test_minimal_configuration_execs_the_gateway_once_with_the_portal_mount(
     assert run["record_intact"]
 
 
-def test_shipped_defaults_without_an_adapter_endpoint_stop_before_launch(tmp_path: Path) -> None:
-    run = _run(tmp_path, {})
+@pytest.mark.parametrize("overrides", [{}, {"adapter_direct_address": "ens://"}], ids=["shipped", "prefix-only"])
+def test_missing_adapter_endpoint_starts_gateway_with_portal(tmp_path: Path, overrides: dict) -> None:
+    run = _run(tmp_path, overrides)
 
-    assert run["result"].returncode != 0
-    assert "adapter_direct_address is required when adapter_direct_enabled=true" in run["result"].stderr
-    assert run["runtime"] == []
+    assert run["result"].returncode == 0, run["result"].stderr
+    assert run["runtime"] == [_expected_argv(run["data"], ("adapter-direct", "tcp", ""))]
+    assert [line for line in run["log"].splitlines() if "adapter_direct_address" in line] == [
+        "INFO: eBUS adapter address is missing. Set adapter_direct_address in the add-on configuration."
+    ]
+    assert "INFO: Portal Ingress: Home Assistant panel entry portal/ on HTTP port 8080" in run["log"]
+    assert not any(line.startswith(("WARN:", "ERROR:")) or "fail" in line.lower()
+                   for line in run["log"].splitlines())
+    assert "NOK:" not in run["result"].stderr
     assert run["record_intact"]
 
 

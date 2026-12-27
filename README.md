@@ -40,7 +40,7 @@ helianthus-ebusgo -> helianthus-ebusreg -> helianthus-gateway -> helianthus-ha-a
 ### 0) Prerequisites
 
 - Home Assistant OS or Home Assistant Supervised (Supervisor add-ons enabled).
-- Reachable eBUS backend endpoint (`enh` / `ens` / `udp-plain` / `ebusd-tcp`).
+- Reachable eBUS backend endpoint (`enh` / `ens` / `udp-plain` / `ebusd-tcp`) for bus access.
 - `python3` and `bash` for local docs/check scripts.
 
 ### 1) Clone and run local validation checks
@@ -60,7 +60,11 @@ To run individual tests, use the same environment: `.venv-ci/bin/python3 -m pyte
 ha addons repo add https://github.com/Project-Helianthus/helianthus-ha-addon
 ```
 
-Then install **Helianthus** from the Add-on Store and open add-on configuration.
+Then install **Helianthus** from the Add-on Store. Every Portal section works
+through the **Helianthus** sidebar panel with the default HTTP port. No gateway
+option is needed for Ingress. For first startup without an adapter and where to
+set the address, see the [add-on guide](https://github.com/Project-Helianthus/helianthus-ha-addon/blob/main/helianthus/README.md#portal-and-home-assistant-ingress).
+
 Release `0.6.58` packages the separated eeBUS Pairing, SHIP and read-only SPINE
 workspaces alongside the canonical PV MCP and authenticated GraphQL M2M
 surfaces. Its rollout

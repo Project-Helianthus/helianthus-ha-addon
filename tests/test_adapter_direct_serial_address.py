@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "helianthus/rootfs/etc/services.d/helianthus-gateway/run"
 
 # The address normalisation and the adapter-direct endpoint builder of the run
-# script, extracted verbatim and executed under bash with a bashio::exit.nok stub.
+# script, extracted verbatim and executed under bash with bashio stubs.
 START = '  adapter_direct_address_trimmed=$(printf'
 END = '  effective_transport="adapter-direct"'
 
@@ -24,6 +24,7 @@ def normalise(address: str, protocol: str) -> tuple[int, str, str, str]:
     block = text[text.index(START) : text.index(END)]
     script = (
         "bashio::exit.nok() { echo \"NOK: $*\" >&2; exit 1; }\n"
+        "bashio::log.info() { echo \"INFO: $*\" >&2; }\n"
         f"adapter_direct_address={address!r}\n"
         f"adapter_direct_protocol={protocol!r}\n"
         + block
@@ -121,7 +122,14 @@ def test_host_port_forms_behave_as_before(address: str, protocol: str, trimmed: 
     assert got_endpoint == endpoint
 
 
-def test_empty_address_after_prefix_is_still_rejected() -> None:
-    rc, _, _, err = normalise("ens://", "ens")
-    assert rc == 1
-    assert "adapter_direct_address is required" in err
+@pytest.mark.parametrize(
+    ("address", "protocol"),
+    [("", "enh"), ("  ", "ens"), ("ens://", "enh"), ("enh:", "ens")],
+)
+def test_empty_adapter_address_has_no_endpoint(address: str, protocol: str) -> None:
+    rc, trimmed, endpoint, err = normalise(address, protocol)
+    assert rc == 0
+    assert trimmed == endpoint == ""
+    assert err.splitlines() == [
+        "INFO: eBUS adapter address is missing. Set adapter_direct_address in the add-on configuration."
+    ]

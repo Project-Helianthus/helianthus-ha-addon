@@ -1,55 +1,46 @@
 # Portal / Ingress offline acceptance checklist
 
-This is a procedure for the existing Portal and Ingress owners after their
-implementation lands, not a record of successful acceptance. Every checkbox is
-unexecuted. It is the documentation slice of
+This checklist records procedures for Portal and Ingress acceptance. Every
+checkbox is unexecuted. It is the documentation slice of
 [issue #249](https://github.com/Project-Helianthus/helianthus-ha-addon/issues/249).
-Refs [add-on #239](https://github.com/Project-Helianthus/helianthus-ha-addon/issues/239),
-[gateway #999](https://github.com/Project-Helianthus/helianthus-gateway/issues/999)
-and [gateway #1002](https://github.com/Project-Helianthus/helianthus-gateway/issues/1002).
-Parent acceptance stays open. This checklist changes no image pin, option,
-listener, authentication policy or deployment.
+See [add-on #239](https://github.com/Project-Helianthus/helianthus-ha-addon/issues/239)
+for first-start wrapper behavior and
+[gateway #1099](https://github.com/Project-Helianthus/helianthus-gateway/issues/1099)
+for acceptance on a running Home Assistant installation.
 
-## Baseline and pending work
+## Baseline
 
 Recheck these sources against the candidate before executing the checklist:
 
 | Source | Observed implementation / acceptance boundary |
 | --- | --- |
 | [Add-on metadata](https://github.com/Project-Helianthus/helianthus-ha-addon/blob/main/helianthus/config.json) | Declares Ingress on the existing HTTP listener port with the entry `portal/` and an administrator-only panel ([issue #268](https://github.com/Project-Helianthus/helianthus-ha-addon/issues/268)). HTTP GraphQL and subscriptions have separate path options; MCP has its own path. Host networking and published ports are existing packaging, not proof of selective publication. |
-| [Startup wrapper](https://github.com/Project-Helianthus/helianthus-ha-addon/blob/main/helianthus/rootfs/etc/services.d/helianthus-gateway/run) | Wires GraphQL/subscription/MCP paths, the explicit `/portal` mount and persistent instance identity. No trusted external prefix is passed because the gateway CLI exposes none, so this does not establish a trusted-proxy or prefix contract. |
+| [Startup wrapper](https://github.com/Project-Helianthus/helianthus-ha-addon/blob/main/helianthus/rootfs/etc/services.d/helianthus-gateway/run) | Wires GraphQL/subscription/MCP paths, the explicit `/portal` mount and persistent instance identity. With the shipped options, it passes an empty `-address` and logs that `adapter_direct_address` is missing. Set it in the Helianthus add-on's **Configuration** tab. |
 | [Add-on README](https://github.com/Project-Helianthus/helianthus-ha-addon/blob/main/helianthus/README.md) | Documents `/data/instance_guid` surviving restart/update when `/data` is preserved. No promise of durable Portal configuration or investigation sessions follows from that identity file. |
 | [Smoke runbook](https://github.com/Project-Helianthus/helianthus-ha-addon/blob/main/SMOKE_RUNBOOK.md) | Existing runtime smoke checks are separate from Ingress acceptance; do not run its install/start steps as part of this offline procedure. |
-| [Portal handler](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/portal/handler.go) and [assets](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/portal/static/assets/app.js) | Source serves a root-relative handler with relative HTML asset URLs and browser API/stream fetches. Bootstrap still supplies absolute `/portal/api/v1/...` paths plus configured GraphQL/subscription/MCP paths. Snapshot/session stores are constructed in memory. These are source observations, not verification of the packaged binary. |
-| [Gateway HTTP composition](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/cmd/gateway/main.go) | Source mounts the Portal handler under its Portal path using prefix stripping and redirects the path without a trailing slash. This alone does not implement arbitrary external Ingress prefixes. |
+| [Gateway Ingress prefix handling](https://github.com/Project-Helianthus/helianthus-gateway/pull/1338) | The packaged gateway uses `X-Ingress-Path` for browser routes. Every Portal section works through the Home Assistant panel on the default HTTP port without a gateway option for Ingress. |
 
-The release-plan PORTAL work remains with its owners: #999 covers generic
-trusted external authentication and path-prefix embedding; #1002 coordinates
-standalone configuration and optional Home Assistant embedding;
-[gateway #1000](https://github.com/Project-Helianthus/helianthus-gateway/issues/1000)
-covers Portal configuration and passive observation/cache;
-[gateway #1001](https://github.com/Project-Helianthus/helianthus-gateway/issues/1001)
-covers selective publication. Add-on #239 consumes those contracts for Ingress
-and minimal installation. Output participation/publication also depends on
+The completed PORTAL work covers generic trusted external authentication and
+path-prefix embedding ([gateway #999](https://github.com/Project-Helianthus/helianthus-gateway/issues/999)),
+standalone configuration and optional Home Assistant embedding
+([gateway #1002](https://github.com/Project-Helianthus/helianthus-gateway/issues/1002)),
+Portal configuration and passive observation/cache
+([gateway #1000](https://github.com/Project-Helianthus/helianthus-gateway/issues/1000)),
+and selective publication
+([gateway #1001](https://github.com/Project-Helianthus/helianthus-gateway/issues/1001)).
+The eeBUS participation and publication reference is
 [eeBUS registry #137](https://github.com/Project-Helianthus/helianthus-eebusreg/issues/137).
-This slice supplies none of those implementations or their completion evidence.
+The gateway build that supports opening the Portal with an empty adapter address
+is tracked by [add-on #318](https://github.com/Project-Helianthus/helianthus-ha-addon/issues/318).
 
 The add-on image builds its gateway with the profile that leaves out Matter
 (`-tags nomatter`), so the add-on carries no Matter output surface; Matter ships
 only with the standalone bridge.
 
-## Gateway owner acceptance handoff
+## Gateway routing and trust checks
 
-The routing and trust cases below are requirements handed to
-[gateway #999](https://github.com/Project-Helianthus/helianthus-gateway/issues/999)
-and [gateway #1002](https://github.com/Project-Helianthus/helianthus-gateway/issues/1002).
-Executable implementation acceptance belongs in that repository, together with
-its candidate handler, synthetic providers, proxy/browser fixtures and CI
-registration. These cases are not steps in this add-on's local procedure and
-cannot be marked complete by its URL oracle. The gateway owners must publish
-their executable procedure and results before add-on integration acceptance;
-until then, implementation acceptance is Unknown and parent acceptance stays open.
-Public source links above provide context only, not a reproducible test artifact.
+Use gateway implementation evidence for the routing and trust cases below.
+The add-on's local URL oracle checks only the fixture expectations.
 
 ### Routing observations to collect
 
@@ -59,7 +50,7 @@ before forwarding. Root means the gateway's unprefixed mount, not a second
 Portal implementation. If the accepted owner contract chooses another mount,
 record the mapping explicitly and apply it consistently to every row.
 
-| Case | Root path | Prefixed path | Expected observation after implementation |
+| Case | Root path | Prefixed path | Expected observation |
 | --- | --- | --- | --- |
 | Entry | `/portal`, `/portal/` | `P/portal`, `P/portal/` | Slash canonicalization preserves the prefix, query and same origin; no redirect escapes to the root mount. |
 | HTML and assets | `/portal/`, `/portal/assets/app.js`, `/portal/assets/app.css` | `P/portal/`, `P/portal/assets/app.js`, `P/portal/assets/app.css` | HTML and every imported asset load with appropriate content type; no missing asset is silently returned as HTML. A warm-cache reload still works. |
@@ -149,23 +140,29 @@ Record each command, exit status and sanitized observation. Both local checks
 are runnable from this checkout alone; neither establishes gateway routing,
 trust, browser streaming or persistence acceptance.
 
-## HA / Ingress smoke (separate, not executed here)
+## Checks on a running Home Assistant
 
-These steps require implemented owner contracts and a separately approved test
-installation. Obtain explicit operator confirmation at action time before any
-install, configuration write, restart or other live mutation. Do not execute the
-existing runbook's deployment commands under offline-checklist authority.
+These steps are part of
+[gateway #1099](https://github.com/Project-Helianthus/helianthus-gateway/issues/1099)
+and use a separately approved test installation. Obtain explicit operator
+confirmation at action time before any install, configuration write, restart or
+other live mutation. Do not execute the existing runbook's deployment commands
+under offline-checklist authority.
 
-- [ ] Record the candidate image/version and the owners' accepted contracts in
-  the private test record. Open Portal through the HA UI using an admitted HA
-  session; repeat the routing table with the actual runtime prefix kept private.
+- [ ] Record the candidate image/version, Home Assistant baseline and accepted
+  contracts in the private test record. Open the Portal through the Home
+  Assistant panel on desktop, mobile and in the Companion app with an admitted
+  session. Repeat the routing table with the actual runtime prefix kept private.
   Confirm JS/CSS, GraphQL websocket subscriptions and SSE through HA, including
   reconnect after the separately approved restart. No mixed-content or root-path
   escape should appear in browser observations.
 - [ ] Test missing/expired HA session and direct/untrusted backend access against
   the accepted trust contract. Forwarded-header spoofing must not authenticate.
-- [ ] Repeat minimal installation and selective publication observations. Portal
-  access must not silently enable adapter proxy, API or output sharing.
+- [ ] Start with the shipped options and an empty adapter address. Open the
+  Portal through the Home Assistant panel and confirm that the add-on log
+  directs the operator to `adapter_direct_address` in the add-on configuration.
+  Repeat the selective publication observations. Portal access must not
+  silently enable adapter proxy, API or output sharing.
 - [ ] With action-time confirmation, restart/update while preserving the add-on
   data, then compare saved configuration and instance identity privately.
   A fresh isolated installation must show documented onboarding defaults.
@@ -173,9 +170,5 @@ existing runbook's deployment commands under offline-checklist authority.
   Publish only family-level synthetic observations: no credentials, identities,
   serials, network coordinates, private captures or capture times.
 
-Completion of this checklist would provide integration evidence only. It does
-not close #239 or its companion issues, qualify native protocol evidence, or
-establish release/hardware acceptance. No eBUS protocol/transport production
-change is in scope; if one becomes necessary, hold it for its owner and the
-T01..T88 hardware gate. The final repository classifier and any stricter gate
-still apply; G5 D6 supplies no blanket hardware waiver.
+Record the integration evidence under gateway #1099. Native protocol
+qualification and release or hardware acceptance follow their own gates.
