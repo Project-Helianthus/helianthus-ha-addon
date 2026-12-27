@@ -31,13 +31,17 @@ constructed at the next start, and a selected driver never widens a host-disable
 option. Saving in the Portal does not start, stop or restart a driver.
 
 Record members without an add-on option: `drivers[ebus.primary].enabled` (the
-eBUS driver is always host-enabled), `sharing.graphql` and `sharing.mcp` (the
+eBUS driver has no separate host toggle), `sharing.graphql` and `sharing.mcp` (the
 host keeps the routes, see `paths`), `adapter_proxy` (the host keeps the
 listener, see `proxy_listen_addr`) and `output_bindings.matter` (the add-on
 builds no Matter output). The gateway reports these sharing, proxy and output
 choices as desired only; they do not open or close a host listener.
 
 ## Bootstrap reasons
+
+A missing `adapter_direct_address` leaves the eBUS connection unconfigured.
+The wrapper logs the missing option and launches the gateway with an empty
+address. Set the address in the add-on's **Configuration** tab to connect eBUS.
 
 | Reason | Why the host keeps the option |
 | --- | --- |

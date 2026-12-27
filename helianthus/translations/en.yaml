@@ -7,7 +7,7 @@ configuration:
     description: "Select ENH or ENS for adapter-direct routing. Omitted values use ENH; an old proxy profile can supply the selector until explicitly persisted."
   adapter_direct_address:
     name: "Adapter direct address"
-    description: "Adapter endpoint or serial device path. Trim whitespace and the scheme; a serial protocol prefix must agree with the selector."
+    description: "Adapter endpoint or serial device path. Trim whitespace and the scheme. A serial protocol prefix must agree with the selector. If the result is empty, the wrapper logs the missing option and passes an empty address."
   proxy_listen_addr:
     name: "Proxy listen addr"
     description: "Gateway-integrated proxy listener address. Empty disables it; a configured listener requires gateway flag support."

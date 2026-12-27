@@ -2,8 +2,9 @@
 
 This packaging lifecycle contract is the documentation slice of
 [add-on #260](https://github.com/Project-Helianthus/helianthus-ha-addon/issues/260).
-Refs [parent #239](https://github.com/Project-Helianthus/helianthus-ha-addon/issues/239);
-parent acceptance remains open. It describes source-observed behavior and
+It includes the first-start behavior of
+[add-on #239](https://github.com/Project-Helianthus/helianthus-ha-addon/issues/239).
+It describes source-observed behavior and
 explicit future proposals; it implements no startup change. Nothing is stable
 before Helianthus 1.0. No new namespace or authentication, credential, principal
 or permission check is introduced. Authentication/authorization evolution belongs
@@ -72,8 +73,13 @@ the source as identity/epoch wiring without opening a serial or network path;
 that observation is not a physical CAN qualification.
 
 Transport selection rejects an invalid proxy profile or adapter-direct protocol,
-a selected proxy without its endpoint, and adapter-direct with a nonempty proxy
-endpoint or missing direct address. Legacy selector handling remains unchanged.
+a selected proxy without its endpoint, adapter-direct with a nonempty external
+proxy endpoint, and a serial address prefix that disagrees with the selected
+protocol. With adapter-direct enabled and an empty normalized address, the
+wrapper passes `-address` with an empty value and logs one line directing the
+operator to `adapter_direct_address` in the add-on's **Configuration** tab.
+The gateway build that can open the Portal without an eBUS adapter is tracked
+by [add-on #318](https://github.com/Project-Helianthus/helianthus-ha-addon/issues/318).
 The wrapper checks enabled Modbus and serial-family flags against gateway help;
 disabled serial families require no flags. Mandatory `instance-guid` support is
 checked independently. Help-probe errors are swallowed by
@@ -95,7 +101,8 @@ manager restart limits are Unknown. Proposed retry policy is specified below.
 
 | Input or failure | Current guard / error class | Current exit or transition | Retry disposition | Diagnostic and Portal disposition |
 | --- | --- | --- | --- | --- |
-| No optional protocol selected | `load_config` disabled result; `build_args` empty; wrapper disabled branches | Helpers return 0; no optional flags; remaining bootstrap guards still apply before `exec` | No optional activation or retry | Current disabled-family logs. Zero-device Portal onboarding is Proposed, not proven. |
+| No optional protocol selected | `load_config` disabled result; `build_args` empty; wrapper disabled branches | Helpers return 0; no optional flags; remaining bootstrap guards still apply before `exec` | No optional activation or retry | Current disabled-family logs. |
+| Empty adapter-direct address, including a scheme-only value | Normalize the address and leave it empty | Continue with `-transport adapter-direct -network tcp -address ""` and the normal Portal mount | Continue startup once | One informational line names `adapter_direct_address`. Live Portal acceptance belongs to gateway #1099. |
 | Malformed active option or options document | Modbus `load_config` / duration / endpoint checks; serial `load_options`, `_family`, `_convert` | Helper 2; wrapper Stop | Proposed: no automatic retry until corrected input | Current Modbus generic message; serial key/rule explanation. No gateway Portal from this attempt. |
 | Incompatible active values | `build_args`: equal asset/source labels or quiescence not exceeding delay; wrapper transport conflicts above | Serial helper 2 or wrapper Stop | Proposed: no retry of unchanged combination | Current key/rule or fixed combination error; no Portal from stopped gateway. |
 | Optional family enabled but packaged feature unsupported | `gateway_supports_flag` loops for Modbus, serial, eeBUS or M2M | Stop; no silent disabling of the requested family | Proposed: no retry until compatible package/configuration | Current feature/flag error, no Portal. Not evidence of absent hardware. |
@@ -155,7 +162,7 @@ All other mandatory bootstrap conditions are assumed satisfied unless stated.
 
 | Case | Source-grounded result | Evidence gap |
 | --- | --- | --- |
-| Zero devices; optional toggles off; valid bootstrap context | Modbus disabled config and empty serial argv; disabled eeBUS/M2M branches skip optional prerequisites | Positive packaging branch trace only. Base transport arguments still exist; standalone zero-device Portal availability and onboarding remain Proposed and unexecuted. |
+| Zero devices; optional toggles off; shipped options | Disabled optional branches skip their prerequisites. Adapter-direct passes an empty address. | The wrapper test records one launch with `-portal-path /portal` and a missing-address diagnostic. |
 | Active Modbus timeout `0s` | `_duration_milliseconds` rejects before endpoint validation; helper 2 | Wrapper/container execution unverified. |
 | Serial enabled field is string `true` | `_family` rejects non-boolean; helper 2 | No runtime or hardware inference. |
 | Valid observer fields except asset/source both `fixture-a` | `build_args` rejects equality | Source trace assumes other required fields valid. |
@@ -173,7 +180,7 @@ CI registration are required by this contract-only slice; the existing smoke
 validator targets the smoke runbook, not this page. CI therefore supplies no
 semantic verification of this proposed contract.
 
-Remaining parent acceptance includes minimal-install implementation and failure
+Broader acceptance includes failure
 isolation, Portal configuration persistence, accepted routing/embedding contracts,
 selective listener publication, MCP/GraphQL compatibility, coherent package and
 upgrade/rollback proof, and desktop/mobile/Companion/session/reconnect evidence.

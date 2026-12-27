@@ -280,8 +280,9 @@ def _wrapper_run(
     document = run_dir / "modbus-endpoints.json"
     v1_file = run_dir / "modbus-endpoint"
     calls, log = tmp_path / "calls.jsonl", tmp_path / "wrapper.log"
-    env = {key: value for key, value in os.environ.items() if not key.startswith(("TEST_", "HELIANTHUS_"))}
-    env.update({
+    # The recording gateway captures its entire environment for leak assertions.
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
         "TEST_GATEWAY": str(gateway), "TEST_DATA": str(data), "TEST_SUPERVISOR_OPTIONS": str(options),
         "TEST_BOM": str(BOM), "TEST_CALLS": str(calls), "TEST_LOG": str(log),
         "TEST_ADVERTISE": json.dumps([LIST_FLAG] if supported else []),
@@ -296,7 +297,7 @@ def _wrapper_run(
         "HELIANTHUS_MODBUS_ENDPOINTS_FILE": str(document),
         "HELIANTHUS_SERIAL_CAN_GUARD": str(SUPPORT / "serial_can_options.py"),
         "HELIANTHUS_M2M_IDENTITY_VALIDATOR": str(SUPPORT / "m2m_tls_identity.py"),
-    })
+    }
     result = subprocess.run(["bash", str(wrapper)], env=env, capture_output=True, text=True, check=False, timeout=30)
     launches = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()] if calls.exists() else []
     return {

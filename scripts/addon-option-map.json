@@ -73,7 +73,6 @@
         "run_56",
         "run_57",
         "run_58",
-        "run_55",
         "run_59",
         "run_60",
         "run_61",
@@ -163,7 +162,6 @@
         "run_56",
         "run_57",
         "run_58",
-        "run_55",
         "run_59",
         "run_60",
         "run_61",
@@ -185,7 +183,7 @@
       "kind": "gateway",
       "class": "bootstrap",
       "reason": "transport",
-      "description": "Adapter endpoint or serial device path. Trim whitespace and the scheme; a serial protocol prefix must agree with the selector.",
+      "description": "Adapter endpoint or serial device path. Trim whitespace and the scheme. A serial protocol prefix must agree with the selector. If the result is empty, the wrapper logs the missing option and passes an empty address.",
       "read": "run_67",
       "transforms": [
         "run_2",
@@ -253,7 +251,6 @@
         "run_56",
         "run_57",
         "run_58",
-        "run_55",
         "run_59",
         "run_60",
         "run_61",
@@ -357,7 +354,6 @@
         "run_56",
         "run_57",
         "run_58",
-        "run_55",
         "run_59",
         "run_60",
         "run_61",
@@ -447,7 +443,6 @@
         "run_56",
         "run_57",
         "run_58",
-        "run_55",
         "run_59",
         "run_60",
         "run_61",
@@ -537,7 +532,6 @@
         "run_56",
         "run_57",
         "run_58",
-        "run_55",
         "run_59",
         "run_60",
         "run_61",
@@ -627,7 +621,6 @@
         "run_56",
         "run_57",
         "run_58",
-        "run_55",
         "run_59",
         "run_60",
         "run_61",
@@ -717,7 +710,6 @@
         "run_56",
         "run_57",
         "run_58",
-        "run_55",
         "run_59",
         "run_60",
         "run_61",
@@ -2363,7 +2355,7 @@
     },
     "run_47": {
       "file": "helianthus/rootfs/etc/services.d/helianthus-gateway/run",
-      "text": "    case \"${adapter_direct_address_remainder}\" in"
+      "text": "    case \"${adapter_direct_address_remainder}\" in\n      \"\")\n        adapter_direct_address_trimmed=\"\"\n        ;;"
     },
     "run_48": {
       "file": "helianthus/rootfs/etc/services.d/helianthus-gateway/run",
@@ -2407,11 +2399,11 @@
     },
     "run_58": {
       "file": "helianthus/rootfs/etc/services.d/helianthus-gateway/run",
-      "text": "    bashio::exit.nok \"adapter_direct_address is required when adapter_direct_enabled=true\""
+      "text": "    effective_address=\"\"\n    bashio::log.info \"eBUS adapter address is missing. Set adapter_direct_address in the add-on configuration.\""
     },
     "run_59": {
       "file": "helianthus/rootfs/etc/services.d/helianthus-gateway/run",
-      "text": "  if [ \"${adapter_direct_protocol}\" = \"ens\" ]; then"
+      "text": "  elif [ \"${adapter_direct_protocol}\" = \"ens\" ]; then"
     },
     "run_60": {
       "file": "helianthus/rootfs/etc/services.d/helianthus-gateway/run",
